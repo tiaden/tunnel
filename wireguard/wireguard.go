@@ -34,7 +34,7 @@ type Forwarder struct {
 	remotes     []remote // parsed Remote of the binding at the same index
 	dialTimeout time.Duration
 	lookTimeout time.Duration // for the quick look at the server (see path)
-	out         io.Writer     // where failed dials and the path of the tunnel are reported
+	out         io.Writer     // where the bindings, failed dials and the path of the tunnel are reported
 }
 
 // New checks the content of host_secret (the server address), the
@@ -54,7 +54,7 @@ func New(hostSecret, authSecret []byte, bindings []Binding) (*Forwarder, error) 
 	// A connection attempt asks the server again after 1, 3, 7, 15 and 31s:
 	// 35s leaves room for an answer to the last of these.
 	// The library allows the answer to a quick look 5s, no more.
-	f := &Forwarder{bindings: bindings, dialTimeout: 35 * time.Second, lookTimeout: 5 * time.Second, out: os.Stdout}
+	f := &Forwarder{bindings: bindings, dialTimeout: 35 * time.Second, lookTimeout: 5 * time.Second, out: os.Stderr}
 	for _, b := range bindings {
 		// An empty local would listen on every interface, on a port picked by the system.
 		if _, port, err := net.SplitHostPort(b.Local); err != nil || port == "" {
@@ -122,6 +122,7 @@ func (f *Forwarder) Run(ctx context.Context) error {
 
 	failed := make(chan error, len(listeners)+1)
 	for i, ln := range listeners {
+		fmt.Fprintf(f.out, "forwarding %s -> remote %s\n", ln.Addr(), f.bindings[i].Remote)
 		go func() { failed <- f.serve(ctx, ln, i) }()
 	}
 	go func() { failed <- f.watch(ctx) }()

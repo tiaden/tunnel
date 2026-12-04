@@ -440,11 +440,13 @@ func TestServerWatched(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 
-	// watched runs a forwarder for a few rounds and returns it with what it printed.
+	// watched runs a forwarder for a few rounds, checks that it first printed its
+	// binding, and returns it with what it printed after that.
 	watched := func(t *testing.T, lookTimeout time.Duration) (*Forwarder, string) {
 		authSecret, public := newKey(t)
 		allow.Add(public)
-		f, err := New([]byte(s.TailcatAddr()), authSecret, []Binding{{Local: freeAddr(t), Remote: "8080"}})
+		local := freeAddr(t)
+		f, err := New([]byte(s.TailcatAddr()), authSecret, []Binding{{Local: local, Remote: "8080"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -462,7 +464,11 @@ func TestServerWatched(t *testing.T) {
 			t.Fatalf("Run returned %v; want it to keep running", err)
 		case <-time.After(3500 * time.Millisecond):
 		}
-		return f, printed.String()
+		forwarding := "forwarding " + local + " -> remote 8080\n"
+		if got := printed.String(); !strings.HasPrefix(got, forwarding) {
+			t.Errorf("printed %q; want it to start with %q", got, forwarding)
+		}
+		return f, strings.TrimPrefix(printed.String(), forwarding)
 	}
 
 	t.Run("quick look answered", func(t *testing.T) {

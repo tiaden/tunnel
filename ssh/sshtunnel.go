@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -131,7 +132,7 @@ func pipeConn(writer net.Conn, reader net.Conn, c chan error) {
 func (tunnel *SshTunnel) forwardFrontendToBackend(frontendConn net.Conn) {
 	backendConn, err := tunnel.sshConn.Dial("tcp", tunnel.RemoteBackendUrl)
 	if err != nil {
-		fmt.Printf("Backend dial error: %s\n", err)
+		fmt.Fprintf(os.Stderr, "Backend dial error: %s\n", err)
 		frontendConn.Close()
 		return
 	}
@@ -142,7 +143,7 @@ func (tunnel *SshTunnel) forwardFrontendToBackend(frontendConn net.Conn) {
 	go pipeConn(backendConn, frontendConn, pipeErrChan)
 	for range 2 {
 		if err := <-pipeErrChan; err != nil && !errors.Is(err, net.ErrClosed) {
-			fmt.Println(err)
+			fmt.Fprintln(os.Stderr, err)
 		}
 	}
 }

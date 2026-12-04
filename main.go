@@ -154,7 +154,7 @@ func keygen() error {
 	if err := os.WriteFile("auth_secret.pub", public, 0644); err != nil {
 		return fmt.Errorf("Failed to write key: %w", err)
 	}
-	fmt.Printf("Created your %s key:\n  auth_secret      private key: keep it here, never send it\n  auth_secret.pub  public key: send this file to your administrator\n", tunnelConfig.TunnelType)
+	fmt.Fprintf(os.Stderr, "Created your %s key:\n  auth_secret      private key: keep it here, never send it\n  auth_secret.pub  public key: send this file to your administrator\n", tunnelConfig.TunnelType)
 	return nil
 }
 
@@ -172,7 +172,7 @@ func main() {
 		err = errors.New(usage)
 	}
 	if err != nil {
-		fmt.Println(err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }

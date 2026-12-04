@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 )
 
 type SshTunnelsManager struct {
@@ -35,6 +36,7 @@ func (manager *SshTunnelsManager) Launch(ctx context.Context) error {
 
 	done := make(chan error)
 	for _, tunnel := range manager.Tunnels {
+		fmt.Fprintf(os.Stderr, "forwarding %s -> remote %s\n", tunnel.frontendListener.Addr(), tunnel.RemoteBackendUrl)
 		go func() {
 			listenErr := tunnel.Listen()
 			if listenErr != nil {
