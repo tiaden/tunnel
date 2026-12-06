@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
-	"go.yaml.in/yaml/v3"
+	"spedlabs/tunnel"
 	"tailscale.com/tailcfg"
 )
 
@@ -26,39 +26,26 @@ const usage = `usage: tunnel-server          run the server
 // The server runs no other program, and the stack below must not find the host's ping.
 func init() { os.Unsetenv("PATH") }
 
-type config struct {
-	Client yaml.Node `yaml:"client"` // the client's section: skipped unread
-	Server struct {
-		Wireguard struct {
-			Region map[string]any `yaml:"region"`
-		} `yaml:"wireguard"`
-	} `yaml:"server"`
-}
-
 // readRegion returns the relay region of tunnel_config.yml in the running
 // directory, or nil when the file or the option is absent.
 func readRegion() (*tailcfg.DERPRegion, error) {
-	f, err := os.Open("tunnel_config.yml")
+	content, err := os.ReadFile("tunnel_config.yml")
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("tunnel_config.yml: %w", err)
 	}
-	defer f.Close()
-
-	var c config
-	d := yaml.NewDecoder(f)
-	d.KnownFields(true)
-	if err := d.Decode(&c); err != nil && err != io.EOF {
+	c, err := tunnel.ParseServerConfig(content)
+	if err != nil {
 		return nil, fmt.Errorf("tunnel_config.yml: %w", err)
 	}
-	if c.Server.Wireguard.Region == nil {
+	if c.Wireguard.Region == nil {
 		return nil, nil
 	}
 
 	// Through JSON, so that the names are matched as a relay map writes them.
-	j, err := json.Marshal(c.Server.Wireguard.Region)
+	j, err := json.Marshal(c.Wireguard.Region)
 	if err != nil {
 		return nil, fmt.Errorf("tunnel_config.yml: %w", err)
 	}
@@ -120,7 +107,7 @@ func keygen() error {
 	}
 	pk, err := newKey(region)
 	if err != nil {
-		return errors.New("Failed to create key: " + clean(err))
+		return errors.New("Failed to create key: " + tunnel.Clean(err))
 	}
 	secret, err := json.MarshalIndent(pk, "", "\t")
 	if err != nil {
@@ -240,7 +227,7 @@ func run(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("Failed to read the access data: %w", err)
 	}
 	if err := s.wireguard.node.Start(); err != nil {
-		return errors.New("Failed to start: " + clean(err))
+		return errors.New("Failed to start: " + tunnel.Clean(err))
 	}
 	logger.Print("ready")
 	s.follow(ctx)

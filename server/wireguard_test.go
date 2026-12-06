@@ -200,16 +200,6 @@ func ended(c net.Conn) bool {
 	return err != nil && !errors.Is(err, os.ErrDeadlineExceeded)
 }
 
-func TestClean(t *testing.T) {
-	if got := clean(errors.New("connection refused")); got != "connection refused" {
-		t.Errorf("clean kept %q; want the error's own text", got)
-	}
-	got := clean(errors.New("legacy Tailcat address lacks a key"))
-	if got == "" || leaks(got) {
-		t.Errorf("clean = %q; want a text without the library's name", got)
-	}
-}
-
 func TestRoutes(t *testing.T) {
 	a, b, down := serve(t, "127.0.0.1:0", say("a")), serve(t, "127.0.0.1:0", say("b")), freeAddr(t)
 	alice, bob, carol := key.NewNode(), key.NewNode(), key.NewNode()

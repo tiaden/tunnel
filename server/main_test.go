@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
+	"spedlabs/tunnel"
 	client "spedlabs/tunnel/client/wireguard"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tstest/integration"
@@ -481,7 +482,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	byPort, byAddr := freeAddr(t), freeAddr(t)
-	f, err := client.New(host, private, []client.Binding{{Local: byPort, Remote: "7001"}, {Local: byAddr, Remote: service}})
+	f, err := client.New(host, private, []tunnel.Binding{{Local: byPort, Remote: "7001"}, {Local: byAddr, Remote: service}})
 	if err != nil {
 		t.Fatal(err)
 	}

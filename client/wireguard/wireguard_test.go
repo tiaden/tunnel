@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
+	"spedlabs/tunnel"
 	"tailscale.com/envknob"
 	"tailscale.com/net/netcheck"
 	"tailscale.com/syncs"
@@ -251,34 +252,24 @@ func TestNewKey(t *testing.T) {
 	}
 }
 
-func TestClean(t *testing.T) {
-	if got := clean(errors.New("connection refused")); got != "connection refused" {
-		t.Errorf("clean kept %q; want the error's own text", got)
-	}
-	got := clean(errors.New("legacy Tailcat address lacks a key"))
-	if got == "" || leaks(got) {
-		t.Errorf("clean = %q; want a text without the library's name", got)
-	}
-}
-
 func TestNewValidation(t *testing.T) {
 	authSecret, _ := newKey(t)
-	good := []Binding{{Local: "127.0.0.1:1", Remote: "80"}}
+	good := []tunnel.Binding{{Local: "127.0.0.1:1", Remote: "80"}}
 	tests := []struct {
 		name       string
 		hostSecret []byte
 		authSecret []byte
-		bindings   []Binding
+		bindings   []tunnel.Binding
 		want       []string // texts the error must contain
 	}{
 		{"empty address", []byte(" \n"), authSecret, good, []string{"host_secret"}},
 		{"garbage address", []byte("garbage"), authSecret, good, []string{"host_secret"}},
 		{"no bindings", offlineAddr(), authSecret, nil, []string{"bindings"}},
-		{"bad remote", offlineAddr(), authSecret, []Binding{{Local: "127.0.0.1:1", Remote: "localhost:80"}}, []string{"127.0.0.1:1", "localhost:80"}},
+		{"bad remote", offlineAddr(), authSecret, []tunnel.Binding{{Local: "127.0.0.1:1", Remote: "localhost:80"}}, []string{"127.0.0.1:1", "localhost:80"}},
 		{"empty key", offlineAddr(), []byte(""), good, []string{"auth_secret"}},
-		// A misspelt "local" key reaches us as an empty string, which would listen on every interface.
-		{"no local", offlineAddr(), authSecret, []Binding{{Local: "", Remote: "80"}}, []string{"local"}},
-		{"local without ip", offlineAddr(), authSecret, []Binding{{Local: "5432", Remote: "80"}}, []string{"local", "5432"}},
+		// A binding without "local" reaches us as an empty string, which would listen on every interface.
+		{"no local", offlineAddr(), authSecret, []tunnel.Binding{{Local: "", Remote: "80"}}, []string{"local"}},
+		{"local without ip", offlineAddr(), authSecret, []tunnel.Binding{{Local: "5432", Remote: "80"}}, []string{"local", "5432"}},
 	}
 	for _, tt := range tests {
 		_, err := New(tt.hostSecret, tt.authSecret, tt.bindings)
@@ -308,7 +299,7 @@ func TestNewSilencesStandardLogger(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 	authSecret, _ := newKey(t)
-	if _, err := New(offlineAddr(), authSecret, []Binding{{Local: "127.0.0.1:1", Remote: "80"}}); err != nil {
+	if _, err := New(offlineAddr(), authSecret, []tunnel.Binding{{Local: "127.0.0.1:1", Remote: "80"}}); err != nil {
 		t.Fatal(err)
 	}
 	log.Print("a line from a dependency")
@@ -326,7 +317,7 @@ func TestRunPortInUse(t *testing.T) {
 	addr := held.Addr().String()
 
 	authSecret, _ := newKey(t)
-	f, err := New(offlineAddr(), authSecret, []Binding{{Local: freeAddr(t), Remote: "80"}, {Local: addr, Remote: "80"}})
+	f, err := New(offlineAddr(), authSecret, []tunnel.Binding{{Local: freeAddr(t), Remote: "80"}, {Local: addr, Remote: "80"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +335,7 @@ func TestForward(t *testing.T) {
 
 	viaPort, viaIP := freeAddr(t), freeAddr(t)
 	// A file saved by an editor: stray space, Windows line ending.
-	f, err := New([]byte(" "+string(s.TailcatAddr())+"\r\n"), authSecret, []Binding{
+	f, err := New([]byte(" "+string(s.TailcatAddr())+"\r\n"), authSecret, []tunnel.Binding{
 		{Local: viaPort, Remote: "8080"},
 		{Local: viaIP, Remote: "192.0.2.1:123"},
 	})
@@ -389,7 +380,7 @@ func TestDialFailureKeepsRunning(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 
 	local := freeAddr(t)
-	f, err := New([]byte(s.TailcatAddr()), authSecret, []Binding{{Local: local, Remote: "9"}})
+	f, err := New([]byte(s.TailcatAddr()), authSecret, []tunnel.Binding{{Local: local, Remote: "9"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,7 +437,7 @@ func TestServerWatched(t *testing.T) {
 		authSecret, public := newKey(t)
 		allow.Add(public)
 		local := freeAddr(t)
-		f, err := New([]byte(s.TailcatAddr()), authSecret, []Binding{{Local: local, Remote: "8080"}})
+		f, err := New([]byte(s.TailcatAddr()), authSecret, []tunnel.Binding{{Local: local, Remote: "8080"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -513,7 +504,7 @@ func TestServerLost(t *testing.T) {
 			s := startServerOn(t, dm.Regions[1], serverKey, psk, &allow)
 
 			local := freeAddr(t)
-			f, err := New([]byte(s.TailcatAddr()), authSecret, []Binding{{Local: local, Remote: "8081"}})
+			f, err := New([]byte(s.TailcatAddr()), authSecret, []tunnel.Binding{{Local: local, Remote: "8081"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -590,7 +581,7 @@ func TestServerToldWhenRunEnds(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 
 	local := freeAddr(t)
-	f, err := New([]byte(s.TailcatAddr()), authSecret, []Binding{{Local: local, Remote: "8081"}})
+	f, err := New([]byte(s.TailcatAddr()), authSecret, []tunnel.Binding{{Local: local, Remote: "8081"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -622,7 +613,7 @@ func TestKeyNotAllowed(t *testing.T) {
 	s := startServer(t, &allow)
 	authSecret, public := newKey(t)
 
-	f, err := New([]byte(s.TailcatAddr()), authSecret, []Binding{{Local: freeAddr(t), Remote: "8080"}})
+	f, err := New([]byte(s.TailcatAddr()), authSecret, []tunnel.Binding{{Local: freeAddr(t), Remote: "8080"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +636,7 @@ func TestCancelDuringStartupCheck(t *testing.T) {
 	s := startServer(t, &allow)
 	authSecret, _ := newKey(t)
 
-	f, err := New([]byte(s.TailcatAddr()), authSecret, []Binding{{Local: freeAddr(t), Remote: "8080"}})
+	f, err := New([]byte(s.TailcatAddr()), authSecret, []tunnel.Binding{{Local: freeAddr(t), Remote: "8080"}})
 	if err != nil {
 		t.Fatal(err)
 	}

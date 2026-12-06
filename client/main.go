@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"spedlabs/tunnel"
 	"spedlabs/tunnel/client/ssh"
 	"spedlabs/tunnel/client/wireguard"
 )
@@ -29,6 +30,14 @@ func getRequisiteFile(fileName string, fallbackVal string) ([]byte, error) {
 	return os.ReadFile(fileName)
 }
 
+func getTunnelConfig(fallbackVal string) (tunnel.ClientConfig, error) {
+	buffer, err := getRequisiteFile("tunnel_config.yml", fallbackVal)
+	if err != nil {
+		return tunnel.ClientConfig{}, err
+	}
+	return tunnel.ParseClientConfig(buffer)
+}
+
 var (
 	//go:embed auth_secret
 	authSecret string
@@ -38,24 +47,20 @@ var (
 	tunnelConfig string
 )
 
-func launchWireguard(ctx context.Context, tunnelConfig TunnelConfig, authSecretAsBytes []byte) error {
+func launchWireguard(ctx context.Context, tunnelConfig tunnel.ClientConfig, authSecretAsBytes []byte) error {
 	hostSecretAsBytes, err := getRequisiteFile("host_secret", hostSecret)
 	if err != nil {
 		return fmt.Errorf("Failed to read host secret: %w", err)
 	}
 
-	bindings := []wireguard.Binding{}
-	for _, binding := range tunnelConfig.Bindings {
-		bindings = append(bindings, wireguard.Binding(binding))
-	}
-	forwarder, err := wireguard.New(hostSecretAsBytes, authSecretAsBytes, bindings)
+	forwarder, err := wireguard.New(hostSecretAsBytes, authSecretAsBytes, tunnelConfig.Bindings)
 	if err != nil {
 		return err
 	}
 	return forwarder.Run(ctx)
 }
 
-func launchSsh(ctx context.Context, tunnelConfig TunnelConfig, authSecretAsBytes []byte) error {
+func launchSsh(ctx context.Context, tunnelConfig tunnel.ClientConfig, authSecretAsBytes []byte) error {
 	// Anything else must not fall back to password: a private key would be sent to the server as one.
 	if tunnelConfig.Ssh.AuthMethod != "key" && tunnelConfig.Ssh.AuthMethod != "password" {
 		return errors.New("ssh.auth_method in tunnel_config.yml must be \"key\" or \"password\"")

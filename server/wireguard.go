@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -216,12 +215,4 @@ func nearestRegion() (*tailcfg.DERPRegion, error) {
 		return nil, errors.New("no relay of the public relay map answered")
 	}
 	return dm.Regions[id], nil
-}
-
-// clean returns the text of err when it is fit to show to the user.
-func clean(err error) string {
-	if strings.Contains(strings.ToLower(err.Error()), "tailcat") {
-		return "internal error"
-	}
-	return err.Error()
 }

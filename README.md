@@ -28,7 +28,7 @@ A private key for either type of tunnel can be created with the client itself (s
 
 A **wireguard** tunnel also requires a **host_secret** file, either embedded in the binary at build time or present in the running directory. This file should contain the address of the server, as provided by its administrator.
 
-The client also requires a **tunnel_config.yml** file, either embedded in the binary at build time or present in the running directory. The client reads the **client** section of that file: its **tunnel_type** selects the type of tunnel and has to be either **ssh** or **wireguard**.
+The client also requires a **tunnel_config.yml** file, either embedded in the binary at build time or present in the running directory. The client reads the **client** section of that file: its **tunnel_type** selects the type of tunnel and has to be either **ssh** or **wireguard**. A name that the client does not know in the **client** section, or beside the two sections, is an error; the **server** section is not read.
 
 For an **ssh** tunnel, the file should have the following format:
 
@@ -124,7 +124,7 @@ server:
 
 The **region** is the relay that the server is reached through, written as a relay map lists it. It is read when the key of the server is created and is then part of the address of the server: to change it, a new key has to be created. Without it, the nearest public relay is chosen when the key is created.
 
-A name that the server does not know in the **server** section, or beside the two sections, is an error.
+A name that the server does not know in the **server** section, or beside the two sections, is an error; the **client** section is not read.
 
 ## Creating the Server Key
 

@@ -21,17 +21,11 @@ import (
 	"tailscale.com/types/key"
 )
 
-// Binding is one entry of the bindings in tunnel_config.yml.
-type Binding struct {
-	Local  string
-	Remote string
-}
-
 // Forwarder forwards the local end of every binding to its remote
 // through one tunnel that all bindings share.
 type Forwarder struct {
 	client      *tailcat.Client
-	bindings    []Binding
+	bindings    []tunnel.Binding
 	remotes     []remote // parsed Remote of the binding at the same index
 	dialTimeout time.Duration
 	lookTimeout time.Duration // for the quick look at the server (see path)
@@ -41,7 +35,7 @@ type Forwarder struct {
 // New checks the content of host_secret (the server address), the
 // content of auth_secret (the user's private key) and the bindings.
 // It opens nothing.
-func New(hostSecret, authSecret []byte, bindings []Binding) (*Forwarder, error) {
+func New(hostSecret, authSecret []byte, bindings []tunnel.Binding) (*Forwarder, error) {
 	addr := tailcat.Addr(strings.TrimSpace(string(hostSecret)))
 	if addr == "" {
 		return nil, errors.New("host_secret is empty: it must contain the address of the server")
@@ -107,7 +101,7 @@ func (f *Forwarder) Run(ctx context.Context) error {
 		if ctx.Err() == context.Canceled {
 			return nil
 		}
-		return fmt.Errorf("The server did not answer (%s). It is either unreachable or does not know your key yet.\nYour public key: %s", clean(err), f.client.PublicKey())
+		return fmt.Errorf("The server did not answer (%s). It is either unreachable or does not know your key yet.\nYour public key: %s", tunnel.Clean(err), f.client.PublicKey())
 	}
 
 	// On the way out, tell the server that the connections still open are over:
@@ -224,7 +218,7 @@ func (f *Forwarder) forward(ctx context.Context, conn net.Conn, i int) {
 	cancel()
 	if err != nil {
 		if ctx.Err() == nil {
-			fmt.Fprintf(f.out, "Backend dial error: remote %s: %s\n", f.bindings[i].Remote, clean(err))
+			fmt.Fprintf(f.out, "Backend dial error: remote %s: %s\n", f.bindings[i].Remote, tunnel.Clean(err))
 		}
 		conn.Close()
 		return
@@ -267,12 +261,4 @@ func parseKey(data []byte) (key.NodePrivate, error) {
 		return key.NodePrivate{}, errors.New("auth_secret does not contain a valid key")
 	}
 	return file.Private, nil
-}
-
-// clean returns the text of err when it is fit to show to the user.
-func clean(err error) string {
-	if strings.Contains(strings.ToLower(err.Error()), "tailcat") {
-		return "internal error"
-	}
-	return err.Error()
 }
