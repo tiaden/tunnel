@@ -1,0 +1,155 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const exampleFile = `# the access file of the infra repo
+tunnel_user: tunnel
+admin_public_ips: [203.0.113.7, 198.51.100.9]
+
+tunnel_services:             # name -> exact ip:port
+  dev_db: "10.0.0.20:5432"
+  v6: "[fd00::20]:5432"
+tunnel_ports_services:       # port offered by the server -> service
+  5432: "dev_db"
+tunnel_roles:                # role -> services
+  dev: [dev_db, v6]
+tunnel_keys:
+  - name: alice
+    roles: [dev]
+    ssh:
+      key: "ssh-ed25519 AAAA"
+    wireguard:
+      key: "nodekey:00"      # the content of the user's auth_secret.pub
+  - name: bob
+    roles: [dev]
+    ssh:
+      key: "ssh-ed25519 BBBB"
+`
+
+var exampleAccess = Access{
+	Services: map[string]string{"dev_db": "10.0.0.20:5432", "v6": "[fd00::20]:5432"},
+	Ports:    map[string]string{"5432": "dev_db"},
+	Roles:    map[string][]string{"dev": {"dev_db", "v6"}},
+	Keys: []KeyEntry{
+		{Name: "alice", Roles: []string{"dev"}, Wireguard: "nodekey:00"},
+		{Name: "bob", Roles: []string{"dev"}},
+	},
+}
+
+func TestParseAccess(t *testing.T) {
+	for _, content := range []string{exampleFile, strings.ReplaceAll(exampleFile, "\n", "\r\n")} {
+		got, err := parseAccess([]byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, exampleAccess) {
+			t.Errorf("got %+v, want %+v", got, exampleAccess)
+		}
+	}
+}
+
+func TestParseAccessRefused(t *testing.T) {
+	for name, content := range map[string]string{
+		"not yaml":           "tunnel_services: [",
+		"services is a list": "tunnel_services: [a, b]\ntunnel_keys: []",
+		"keys is a map":      "tunnel_keys: {name: x}",
+		"section twice":      "tunnel_roles: {}\ntunnel_roles: {}\ntunnel_keys: []",
+		"service twice":      "tunnel_services: {a: \"1.1.1.1:1\", a: \"1.1.1.1:2\"}\ntunnel_keys: []",
+		"tunnel port twice":  "tunnel_ports_services: {5432: a, \"5432\": b}\ntunnel_keys: []",
+		"role twice":         "tunnel_roles: {dev: [a], dev: [b]}\ntunnel_keys: []",
+		"no keys":            "tunnel_services: {}",
+		"keys without value": "tunnel_keys:",
+		"empty":              "",
+		"unquoted ipv6":      "tunnel_services:\n  v6: [fd00::20]:5432\ntunnel_keys: []",
+	} {
+		if _, err := parseAccess([]byte(content)); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	got, err := parseAccess([]byte("tunnel_keys: []"))
+	if err != nil || len(got.Keys) != 0 {
+		t.Errorf("tunnel_keys: []: got %+v, %v", got, err)
+	}
+}
+
+func TestParseAccessEntries(t *testing.T) {
+	for name, tc := range map[string]struct{ content, problem string }{
+		"roles a text":     {"tunnel_keys:\n  - name: a\n    roles: dev", "line 2: key entry: a value of the wrong kind, or an option given twice: left out"},
+		"entry a text":     {"tunnel_keys:\n  - alice", "line 2: key entry: a value of the wrong kind, or an option given twice: left out"},
+		"roles twice":      {"tunnel_keys:\n  - roles: [a]\n    roles: [b]", "line 2: key entry: a value of the wrong kind, or an option given twice: left out"},
+		"service a list":   {"tunnel_services:\n  dev_db: [a]\ntunnel_keys: []", `line 2: service "dev_db": not a text: left out`},
+		"port a list":      {"tunnel_ports_services:\n  5432: [a]\ntunnel_keys: []", "line 2: tunnel port 5432: not a service name: left out"},
+		"role a text":      {"tunnel_roles:\n  dev:\n    a: b\ntunnel_keys: []", `line 3: role "dev": not a list of services: left out`},
+		"wireguard empty":  {"tunnel_keys:\n  - name: alice\n    wireguard: {}", `line 2: key "alice": wireguard without a key: left out`},
+		"wireguard a text": {"tunnel_keys:\n  - name: a\n    wireguard: \"nodekey:00\"", "line 2: key entry: a value of the wrong kind, or an option given twice: left out"},
+	} {
+		got, err := parseAccess([]byte(tc.content))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !reflect.DeepEqual(got.Problems, []string{tc.problem}) || len(got.Keys) != 0 || len(got.Services) != 0 || len(got.Ports) != 0 || len(got.Roles) != 0 {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+
+	got, err := parseAccess([]byte("tunnel_ports_services:\n  \"5432\": a\n  05432: b\ntunnel_keys:\n  - name: a\n    wireguard:\n"))
+	want := Access{
+		Services: map[string]string{},
+		Ports:    map[string]string{"5432": "a", "05432": "b"},
+		Roles:    map[string][]string{},
+		Keys:     []KeyEntry{{Name: "a"}},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("kept as written: got %+v, %v", got, err)
+	}
+
+	mixed := []byte(`tunnel_services:
+  a: [x]
+  b: [y]
+tunnel_ports_services:
+  1: [x]
+tunnel_roles:
+  r: text
+tunnel_keys:
+  - name: k
+    wireguard: {}
+  - zzz
+`)
+	first, _ := parseAccess(mixed)
+	second, _ := parseAccess(mixed)
+	if len(first.Problems) != 6 || !reflect.DeepEqual(first, second) {
+		t.Errorf("two reads differ or miss problems: %+v, %+v", first, second)
+	}
+}
+
+func TestAccessFileRead(t *testing.T) {
+	dir := t.TempDir()
+	name := filepath.Join(dir, "tunnel.yml")
+	if _, err := accessFile(name).Read(); err == nil || !strings.Contains(err.Error(), name) {
+		t.Errorf("missing file: %v", err)
+	}
+	if _, err := accessFile(dir).Read(); err == nil {
+		t.Error("directory: no error")
+	}
+
+	if err := os.WriteFile(name, []byte("tunnel_services: ["), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := accessFile(name).Read(); err == nil || !strings.HasPrefix(err.Error(), name+": ") {
+		t.Errorf("refused file: %v", err)
+	}
+
+	if err := os.WriteFile(name, []byte(exampleFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := accessFile(name).Read()
+	if err != nil || !reflect.DeepEqual(got, exampleAccess) {
+		t.Errorf("valid file: got %+v, %v", got, err)
+	}
+}

@@ -14,11 +14,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v2
       - name: Generate Empty Requisite Files
-        run: go generate
+        run: go generate ./...
       - name: Build Binaries
         run: |
           build() {
-            env GOOS="$2" GOARCH="$3" CGO_ENABLED=0 go build -ldflags "-s -w" -o "$1/$4"
+            env GOOS="$2" GOARCH="$3" CGO_ENABLED=0 go build -ldflags "-s -w" -o "$1/$4" ./client
             zip -r "$1.zip" "$1"
           }
           build linux-amd64 linux amd64 tunnel-client

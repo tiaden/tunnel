@@ -17,10 +17,11 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
+	"spedlabs/tunnel"
 	"tailscale.com/types/key"
 )
 
-// Binding is one entry of the bindings in tunnel_config.json.
+// Binding is one entry of the bindings in tunnel_config.yml.
 type Binding struct {
 	Local  string
 	Remote string
@@ -49,7 +50,7 @@ func New(hostSecret, authSecret []byte, bindings []Binding) (*Forwarder, error) 
 		return nil, errors.New("host_secret does not contain a valid server address")
 	}
 	if len(bindings) == 0 {
-		return nil, errors.New("tunnel_config.json has no bindings")
+		return nil, errors.New("tunnel_config.yml has no bindings")
 	}
 	// A connection attempt asks the server again after 1, 3, 7, 15 and 31s:
 	// 35s leaves room for an answer to the last of these.
@@ -186,13 +187,13 @@ func (f *Forwarder) path(ctx context.Context) string {
 }
 
 // answers reports whether the server answers a connection attempt within the
-// dial timeout. Nothing serves the port, so the server refuses, and a refusal
-// is an answer; a server set up to drop such attempts without a word would
-// count as lost.
+// dial timeout. The attempt asks for the reserved port, so the server
+// refuses, and a refusal is an answer; a server set up to drop such attempts
+// without a word would count as lost.
 func (f *Forwarder) answers(ctx context.Context) bool {
 	attempt, cancel := context.WithTimeout(ctx, f.dialTimeout)
 	defer cancel()
-	if conn, err := f.client.DialTCPPort(attempt, 65535); err == nil {
+	if conn, err := f.client.DialTCPPort(attempt, tunnel.WireguardReservedPort); err == nil {
 		conn.Close()
 	}
 	return attempt.Err() == nil

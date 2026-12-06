@@ -6,6 +6,8 @@ Two types of tunnel are supported:
 - **ssh**: An ssh tunnel to a bastion.
 - **wireguard**: A WireGuard-encrypted tunnel to a server that the client reaches through a relay. The ip of the client does not have to be known in advance and each user is identified by a key of their own. It only works with the corresponding server and is **not** compatible with a regular WireGuard endpoint.
 
+The project holds both ends of the **wireguard** tunnel: the client, **tunnel-client**, and its server, **tunnel-server** (see **Server**).
+
 It allows for some configurability in connection parameters and the bindings to the services offered on the host's network.
 
 When the client can no longer reach the bastion or the server, it stops with an error (exit status 1) and has to be started again.
@@ -26,57 +28,44 @@ A private key for either type of tunnel can be created with the client itself (s
 
 A **wireguard** tunnel also requires a **host_secret** file, either embedded in the binary at build time or present in the running directory. This file should contain the address of the server, as provided by its administrator.
 
-The client also requires a **tunnel_config.json** file, either embbeded in the binary at build time or present in the running directory. Its **tunnel_type** selects the type of tunnel and has to be either **ssh** or **wireguard**.
+The client also requires a **tunnel_config.yml** file, either embedded in the binary at build time or present in the running directory. The client reads the **client** section of that file: its **tunnel_type** selects the type of tunnel and has to be either **ssh** or **wireguard**.
 
 For an **ssh** tunnel, the file should have the following format:
 
 ```
-{
-    "tunnel_type": "ssh",
-    "ssh": {
-        "host_sha256_fingerprint": "<sha256 fingerprint of the bastions public key>",
-        "host_url": "<bastion ip:bastion ssh port>",
-        "host_user": "<bastion user to ssh as>",
-        "auth_method": "key"|"password"
-    },
-    "bindings": [
-        {
-            "local": "<local ip to bind service 1 on>:<local port to bind service 1 on>",
-            "remote": "<Remote ip on the bastion's network where service 1 is reachable>:<Remote port that service 1 can be reached at>"
-        },
-        {
-            "local": "<local ip to bind service 2 on>:<local port to bind service 2 on>",
-            "remote": "<Remote ip on the bastion's network where service 2 is reachable>:<Remote port that service 2 can be reached at>"
-        },
-        ...
-    ]
-}
+client:
+  tunnel_type: ssh
+  ssh:
+    host_sha256_fingerprint: <sha256 fingerprint of the bastions public key>
+    host_url: <bastion ip:bastion ssh port>
+    host_user: <bastion user to ssh as>
+    auth_method: key|password
+  bindings:
+    - local: <local ip to bind service 1 on>:<local port to bind service 1 on>
+      remote: <Remote ip on the bastion's network where service 1 is reachable>:<Remote port that service 1 can be reached at>
+    - local: <local ip to bind service 2 on>:<local port to bind service 2 on>
+      remote: <Remote ip on the bastion's network where service 2 is reachable>:<Remote port that service 2 can be reached at>
+    ...
 ```
 
 For a **wireguard** tunnel, the file should have the following format:
 
 ```
-{
-    "tunnel_type": "wireguard",
-    "bindings": [
-        {
-            "local": "<local ip to bind service 1 on>:<local port to bind service 1 on>",
-            "remote": "<Remote ip on the server's network where service 1 is reachable>:<Remote port that service 1 can be reached at>"
-        },
-        {
-            "local": "<local ip to bind service 2 on>:<local port to bind service 2 on>",
-            "remote": "<Port that the server offers service 2 on>"
-        },
-        ...
-    ]
-}
+client:
+  tunnel_type: wireguard
+  bindings:
+    - local: <local ip to bind service 1 on>:<local port to bind service 1 on>
+      remote: <Remote ip on the server's network where service 1 is reachable>:<Remote port that service 1 can be reached at>
+    - local: <local ip to bind service 2 on>:<local port to bind service 2 on>
+      remote: <Port that the server offers service 2 on>
+    ...
 ```
 
-The **remote** of a binding is either an ip and a port on the server's network, or a port offered by the server itself. The server decides which of those it permits.
+The **remote** of a binding is either an ip and a port on the server's network, or a port offered by the server itself. The server decides which of those it permits. An IPv6 address is written in brackets and quoted, as in `"[fd00::20]:5432"`.
 
 ### Embedding Files
 
-The **auth_secret**, the **host_secret** and/or the **tunnel_config.json** files with proper content can be included in this directory prior to building the binary in which case they'll be embedded in the binary. Otherwise, empty ones should be generated with `go generate`.
+The **auth_secret**, the **host_secret** and/or the **tunnel_config.yml** files with proper content can be included in the **client** directory prior to building the binary in which case they'll be embedded in the binary. Otherwise, empty ones should be generated with `go generate ./...`.
 
 If the files with proper content are embedded in the binary, end-users will not have to define them (though the binary should be considered a secret in this case).
 
@@ -92,7 +81,7 @@ A user can create a key of their own with the client, from the directory that th
 ./tunnel-client keygen
 ```
 
-The type of the key is the **tunnel_type** of the **tunnel_config.json** file, which has to be embedded in the binary or present in the running directory. Two files are created in the running directory:
+The type of the key is the **tunnel_type** of the **tunnel_config.yml** file, which has to be embedded in the binary or present in the running directory. Two files are created in the running directory:
 - **auth_secret**: The private key of the user. It should stay where it is and never be sent to anyone.
 - **auth_secret.pub**: The public key of the user. It is the only file that the user has to send to the administrator of the host.
 
@@ -102,4 +91,75 @@ For a **wireguard** tunnel, the public key is a line to add to the keys that the
 
 An **auth_secret** or **auth_secret.pub** file that is already present in the running directory is never replaced. It has to be removed first for a new key to be created.
 
-A key should not be created in the directory that the client is built from: an **auth_secret** file in that directory is embedded in the binaries that are built afterwards.
+A key should not be created in the **client** directory of the sources: an **auth_secret** file in that directory is embedded in the binaries that are built afterwards.
+
+# Server
+
+The **wireguard** tunnel has a server of its own, **tunnel-server**. It admits each user by their key and lets them reach only the services that an access file permits.
+
+Run `./build.sh` to build it for **linux-amd64** and **macos-amd64**, next to the client.
+
+## Requisite Files
+
+The server requires two files in its running directory:
+- **server_secret**: The key of the server (see **Creating the Server Key**). It should never leave the host.
+- **tunnel.yml**: The access file (see **Access File**).
+
+The **server** section of **tunnel_config.yml** is optional (see **Configuration File**).
+
+## Configuration File
+
+The server reads the **server** section of the **tunnel_config.yml** file of its running directory. It should be left out of a file that is embedded in clients.
+
+```
+server:
+  wireguard:
+    region:
+      RegionID: 900
+      RegionCode: own
+      Nodes:
+        - Name: 900a
+          HostName: relay.example.org
+```
+
+The **region** is the relay that the server is reached through, written as a relay map lists it. It is read when the key of the server is created and is then part of the address of the server: to change it, a new key has to be created. Without it, the nearest public relay is chosen when the key is created.
+
+A name that the server does not know in the **server** section, or beside the two sections, is an error.
+
+## Creating the Server Key
+
+```
+./tunnel-server keygen
+```
+
+It should be run once, on the host that the server runs on: unless a **region** is configured, the relay that the server is reached through is chosen from there. Two files are created in the running directory:
+- **server_secret**: The key of the server.
+- **host_secret**: The address of the server. It is the **host_secret** file that every user of a wireguard tunnel needs, and it should be treated as a secret.
+
+A file that is already present is never replaced. A new key gives a new address, which every user then needs.
+
+## Access File
+
+```
+tunnel_services:             # name -> exact ip:port
+  dev_db: "10.0.0.20:5432"
+tunnel_ports_services:       # port offered by the server -> service
+  5432: "dev_db"
+tunnel_roles:                # role -> services
+  dev: [dev_db]
+tunnel_keys:
+  - name: alice
+    roles: [dev]
+    wireguard:
+      key: "nodekey:..."     # the content of the user's auth_secret.pub
+```
+
+A user reaches a service by its ip and port, or by a port that the server offers, when one of their roles lists the service. An IPv6 address is written in brackets and quoted, as in `"[fd00::20]:5432"`.
+
+A service on the host of the server itself is written with its loopback address, as in `"127.0.0.1:8080"`. The file holds addresses only: a name is not a service.
+
+The server reads the file again a few seconds after it changes, without a restart. Connections that the file no longer permits are closed, and the client of a user whose key is no longer permitted stops by itself.
+
+A mistake in the file only removes what it touches, and the server reports it: a name that does not exist gives nothing, and a key whose roles lead to no service is not admitted. A file that cannot be read at all changes nothing, and the server says so in its log every minute until the file is corrected.
+
+Each time the server applies the file, it writes the rules in effect in its log: which user reaches which service.

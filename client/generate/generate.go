@@ -15,5 +15,5 @@ func createEmptyFile(fileName string) {
 func main() {
 	createEmptyFile("auth_secret")
 	createEmptyFile("host_secret")
-	createEmptyFile("tunnel_config.json")
+	createEmptyFile("tunnel_config.yml")
 }

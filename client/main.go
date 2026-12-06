@@ -12,8 +12,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"spedlabs/tunnel-client/ssh"
-	"spedlabs/tunnel-client/wireguard"
+	"spedlabs/tunnel/client/ssh"
+	"spedlabs/tunnel/client/wireguard"
 )
 
 // getRequisiteFile returns the content of fileName in the running directory,
@@ -34,7 +34,7 @@ var (
 	authSecret string
 	//go:embed host_secret
 	hostSecret string
-	//go:embed tunnel_config.json
+	//go:embed tunnel_config.yml
 	tunnelConfig string
 )
 
@@ -58,7 +58,7 @@ func launchWireguard(ctx context.Context, tunnelConfig TunnelConfig, authSecretA
 func launchSsh(ctx context.Context, tunnelConfig TunnelConfig, authSecretAsBytes []byte) error {
 	// Anything else must not fall back to password: a private key would be sent to the server as one.
 	if tunnelConfig.Ssh.AuthMethod != "key" && tunnelConfig.Ssh.AuthMethod != "password" {
-		return errors.New("ssh.auth_method in tunnel_config.json must be \"key\" or \"password\"")
+		return errors.New("ssh.auth_method in tunnel_config.yml must be \"key\" or \"password\"")
 	}
 	authMethod, err := ssh.GetAuthMethod(authSecretAsBytes, tunnelConfig.Ssh.AuthMethod)
 	if err != nil {
@@ -68,7 +68,7 @@ func launchSsh(ctx context.Context, tunnelConfig TunnelConfig, authSecretAsBytes
 	sshConfig := ssh.GetAuthSshConfigs(tunnelConfig.Ssh.HostUser, authMethod, tunnelConfig.Ssh.HostSha256FingerPrint)
 
 	if len(tunnelConfig.Bindings) == 0 {
-		return errors.New("tunnel_config.json has no bindings")
+		return errors.New("tunnel_config.yml has no bindings")
 	}
 	tunnels := []*ssh.SshTunnel{}
 	for _, binding := range tunnelConfig.Bindings {
@@ -112,11 +112,11 @@ func run() error {
 	case "wireguard":
 		return launchWireguard(ctx, tunnelConfig, authSecretAsBytes)
 	default:
-		return errors.New("tunnel_type in tunnel_config.json must be \"ssh\" or \"wireguard\"")
+		return errors.New("tunnel_type in tunnel_config.yml must be \"ssh\" or \"wireguard\"")
 	}
 }
 
-// keygen creates the key pair of the tunnel type in tunnel_config.json, in the
+// keygen creates the key pair of the tunnel type in tunnel_config.yml, in the
 // running directory: auth_secret, which the tunnel reads there, and
 // auth_secret.pub, the only file to send to the administrator.
 func keygen() error {
@@ -130,13 +130,13 @@ func keygen() error {
 	case "ssh":
 		// A login by password has no key.
 		if tunnelConfig.Ssh.AuthMethod != "key" {
-			return errors.New("ssh.auth_method in tunnel_config.json must be \"key\" to create a key")
+			return errors.New("ssh.auth_method in tunnel_config.yml must be \"key\" to create a key")
 		}
 		private, public, err = ssh.NewKey()
 	case "wireguard":
 		private, public, err = wireguard.NewKey()
 	default:
-		return errors.New("tunnel_type in tunnel_config.json must be \"ssh\" or \"wireguard\"")
+		return errors.New("tunnel_type in tunnel_config.yml must be \"ssh\" or \"wireguard\"")
 	}
 	if err != nil {
 		return fmt.Errorf("Failed to create key: %w", err)

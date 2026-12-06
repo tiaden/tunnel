@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -54,15 +55,25 @@ func TestGetRequisiteFile(t *testing.T) {
 func TestGetTunnelConfig(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	config, err := getTunnelConfig(`{"tunnel_type": "wireguard", "bindings": [{"local": "127.0.0.1:5432", "remote": "10.0.0.5:5432"}]}`)
+	config, err := getTunnelConfig(`client: {"tunnel_type": "wireguard", "bindings": [{"local": "127.0.0.1:5432", "remote": "10.0.0.5:5432"}]}`)
 	if err != nil || config.TunnelType != "wireguard" || len(config.Bindings) != 1 || config.Bindings[0] != (TunnelConfigBinding{"127.0.0.1:5432", "10.0.0.5:5432"}) {
 		t.Errorf("embedded config: got %+v, %v", config, err)
 	}
-	config, err = getTunnelConfig(`{"tunnel_type": "ssh", "ssh": {"host_sha256_fingerprint": "SHA256:f", "host_url": "bastion:22", "host_user": "user", "auth_method": "key"}}`)
+	config, err = getTunnelConfig(`client: {"tunnel_type": "ssh", "ssh": {"host_sha256_fingerprint": "SHA256:f", "host_url": "bastion:22", "host_user": "user", "auth_method": "key"}}`)
 	if err != nil || config.Ssh != (TunnelConfigSsh{"SHA256:f", "bastion:22", "user", "key"}) {
 		t.Errorf("settings under ssh: got %+v, %v", config.Ssh, err)
 	}
-	if _, err := getTunnelConfig(""); err == nil || err.Error() != "tunnel_config.json is not present in running directory nor embedded in binary" {
+	// The form the README shows: block style, a comment, an IPv6 remote in quotes, a port alone, the server's section beside.
+	config, err = getTunnelConfig("client:\n  tunnel_type: wireguard\n  bindings:\n    - local: 127.0.0.1:5432   # dev database\n      remote: \"[fd00::20]:5432\"\n    - local: 127.0.0.1:8080\n      remote: 5432\nserver:\n  wireguard: {}\n")
+	want := []TunnelConfigBinding{{"127.0.0.1:5432", "[fd00::20]:5432"}, {"127.0.0.1:8080", "5432"}}
+	if err != nil || config.TunnelType != "wireguard" || !slices.Equal(config.Bindings, want) {
+		t.Errorf("block style: got %+v, %v", config, err)
+	}
+	// An IPv6 address in brackets that is not quoted is not YAML.
+	if _, err := getTunnelConfig("client:\n  bindings:\n    - local: 127.0.0.1:1\n      remote: [fd00::20]:5432\n"); err == nil {
+		t.Error("IPv6 remote without quotes: want an error")
+	}
+	if _, err := getTunnelConfig(""); err == nil || err.Error() != "tunnel_config.yml is not present in running directory nor embedded in binary" {
 		t.Errorf("no config: err = %v", err)
 	}
 	if _, err := getTunnelConfig("{"); err == nil {
@@ -82,19 +93,21 @@ func TestRunFailures(t *testing.T) {
 		files map[string]string // content of the running directory
 		want  string            // how the error must start
 	}{
-		{"no files", nil, "Failed to get tunnel configuration: tunnel_config.json is not present in running directory nor embedded in binary"},
-		{"config is not json", map[string]string{"tunnel_config.json": "{"}, "Failed to get tunnel configuration: "},
-		{"no auth_secret", map[string]string{"tunnel_config.json": `{"tunnel_type": "ssh"}`}, "Failed to read auth secret: auth_secret is not present in running directory nor embedded in binary"},
-		{"no tunnel_type", map[string]string{"tunnel_config.json": `{}`, "auth_secret": "x"}, `tunnel_type in tunnel_config.json must be "ssh" or "wireguard"`},
-		{"unknown tunnel_type", map[string]string{"tunnel_config.json": `{"tunnel_type": "vpn"}`, "auth_secret": "x"}, `tunnel_type in tunnel_config.json must be "ssh" or "wireguard"`},
-		{"ssh without auth_method", map[string]string{"tunnel_config.json": `{"tunnel_type": "ssh"}`, "auth_secret": "x"}, `ssh.auth_method in tunnel_config.json must be "key" or "password"`},
-		{"misspelt auth_method", map[string]string{"tunnel_config.json": `{"tunnel_type": "ssh", "ssh": {"auth_method": "Key"}}`, "auth_secret": "x"}, `ssh.auth_method in tunnel_config.json must be "key" or "password"`},
-		{"auth_method outside ssh", map[string]string{"tunnel_config.json": `{"tunnel_type": "ssh", "auth_method": "password"}`, "auth_secret": "x"}, `ssh.auth_method in tunnel_config.json must be "key" or "password"`},
-		{"ssh without bindings", map[string]string{"tunnel_config.json": `{"tunnel_type": "ssh", "ssh": {"auth_method": "password"}}`, "auth_secret": "x"}, "tunnel_config.json has no bindings"},
-		{"ssh binding without local", map[string]string{"tunnel_config.json": `{"tunnel_type": "ssh", "ssh": {"auth_method": "password"}, "bindings": [{"remote": "10.0.0.5:5432"}]}`, "auth_secret": "x"}, `binding with local "": local must be "ip:port"`},
-		{"ssh binding without local port", map[string]string{"tunnel_config.json": `{"tunnel_type": "ssh", "ssh": {"auth_method": "password"}, "bindings": [{"local": "127.0.0.1:", "remote": "10.0.0.5:5432"}]}`, "auth_secret": "x"}, `binding with local "127.0.0.1:": local must be "ip:port"`},
-		{"malformed ssh key", map[string]string{"tunnel_config.json": `{"tunnel_type": "ssh", "ssh": {"auth_method": "key"}}`, "auth_secret": "x"}, "Failed to parse authentication secret: "},
-		{"wireguard without host_secret", map[string]string{"tunnel_config.json": `{"tunnel_type": "wireguard"}`, "auth_secret": "x"}, "Failed to read host secret: host_secret is not present in running directory nor embedded in binary"},
+		{"no files", nil, "Failed to get tunnel configuration: tunnel_config.yml is not present in running directory nor embedded in binary"},
+		{"config is not yaml", map[string]string{"tunnel_config.yml": "{"}, "Failed to get tunnel configuration: "},
+		{"no auth_secret", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "ssh"}`}, "Failed to read auth secret: auth_secret is not present in running directory nor embedded in binary"},
+		{"no tunnel_type", map[string]string{"tunnel_config.yml": `client: {}`, "auth_secret": "x"}, `tunnel_type in tunnel_config.yml must be "ssh" or "wireguard"`},
+		{"unknown tunnel_type", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "vpn"}`, "auth_secret": "x"}, `tunnel_type in tunnel_config.yml must be "ssh" or "wireguard"`},
+		{"ssh without auth_method", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "ssh"}`, "auth_secret": "x"}, `ssh.auth_method in tunnel_config.yml must be "key" or "password"`},
+		{"misspelt auth_method", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "ssh", "ssh": {"auth_method": "Key"}}`, "auth_secret": "x"}, `ssh.auth_method in tunnel_config.yml must be "key" or "password"`},
+		{"auth_method outside ssh", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "ssh", "auth_method": "password"}`, "auth_secret": "x"}, `ssh.auth_method in tunnel_config.yml must be "key" or "password"`},
+		{"ssh without bindings", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "ssh", "ssh": {"auth_method": "password"}}`, "auth_secret": "x"}, "tunnel_config.yml has no bindings"},
+		{"ssh binding without local", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "ssh", "ssh": {"auth_method": "password"}, "bindings": [{"remote": "10.0.0.5:5432"}]}`, "auth_secret": "x"}, `binding with local "": local must be "ip:port"`},
+		{"ssh binding without local port", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "ssh", "ssh": {"auth_method": "password"}, "bindings": [{"local": "127.0.0.1:", "remote": "10.0.0.5:5432"}]}`, "auth_secret": "x"}, `binding with local "127.0.0.1:": local must be "ip:port"`},
+		{"malformed ssh key", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "ssh", "ssh": {"auth_method": "key"}}`, "auth_secret": "x"}, "Failed to parse authentication secret: "},
+		{"today's file, renamed only", map[string]string{"tunnel_config.yml": `{"tunnel_type": "wireguard"}`, "auth_secret": "x"}, `tunnel_type in tunnel_config.yml must be "ssh" or "wireguard"`},
+		{"empty config", map[string]string{"tunnel_config.yml": "", "auth_secret": "x"}, `tunnel_type in tunnel_config.yml must be "ssh" or "wireguard"`},
+		{"wireguard without host_secret", map[string]string{"tunnel_config.yml": `client: {"tunnel_type": "wireguard"}`, "auth_secret": "x"}, "Failed to read host secret: host_secret is not present in running directory nor embedded in binary"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,8 +146,8 @@ func TestRunSshUntilSignal(t *testing.T) {
 			free.Close()
 
 			t.Chdir(t.TempDir())
-			config := fmt.Sprintf(`{"tunnel_type": "ssh", "ssh": {"host_url": %q, "auth_method": "password"}, "bindings": [{"local": %q, "remote": "127.0.0.1:1"}]}`, bastion.Addr(), local)
-			for name, content := range map[string]string{"tunnel_config.json": config, "auth_secret": "x"} {
+			config := fmt.Sprintf(`client: {"tunnel_type": "ssh", "ssh": {"host_url": %q, "auth_method": "password"}, "bindings": [{"local": %q, "remote": "127.0.0.1:1"}]}`, bastion.Addr(), local)
+			for name, content := range map[string]string{"tunnel_config.yml": config, "auth_secret": "x"} {
 				if err := os.WriteFile(name, []byte(content), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -192,8 +205,8 @@ func TestKeygen(t *testing.T) {
 		config string
 		public string // how auth_secret.pub must start
 	}{
-		{"ssh", `{"tunnel_type": "ssh", "ssh": {"auth_method": "key"}}`, "ssh-ed25519 "},
-		{"wireguard", `{"tunnel_type": "wireguard"}`, "nodekey:"},
+		{"ssh", `client: {"tunnel_type": "ssh", "ssh": {"auth_method": "key"}}`, "ssh-ed25519 "},
+		{"wireguard", `client: {"tunnel_type": "wireguard"}`, "nodekey:"},
 	}
 	for _, tt := range tests {
 		for _, where := range []string{"config in the running directory", "config embedded"} {
@@ -202,7 +215,7 @@ func TestKeygen(t *testing.T) {
 				tunnelConfig = ""
 				if where == "config embedded" {
 					tunnelConfig = tt.config
-				} else if err := os.WriteFile("tunnel_config.json", []byte(tt.config), 0600); err != nil {
+				} else if err := os.WriteFile("tunnel_config.yml", []byte(tt.config), 0600); err != nil {
 					t.Fatal(err)
 				}
 
@@ -220,7 +233,7 @@ func TestKeygen(t *testing.T) {
 				}
 				if tt.name == "ssh" {
 					// run gets as far as the bindings: it could read the key.
-					if err := run(); err == nil || err.Error() != "tunnel_config.json has no bindings" {
+					if err := run(); err == nil || err.Error() != "tunnel_config.yml has no bindings" {
 						t.Errorf("run() with the new key = %v; want it to fail on the missing bindings only", err)
 					}
 				}
@@ -266,22 +279,22 @@ func TestKeygenRefusals(t *testing.T) {
 	}
 	tests := []struct {
 		name   string
-		config string // content of tunnel_config.json; no file when empty
+		config string // content of tunnel_config.yml; no file when empty
 		want   string // how the error must start
 	}{
-		{"no config", "", "Failed to get tunnel configuration: tunnel_config.json is not present in running directory nor embedded in binary"},
-		{"config is not json", "{", "Failed to get tunnel configuration: "},
-		{"no tunnel_type", "{}", `tunnel_type in tunnel_config.json must be "ssh" or "wireguard"`},
-		{"unknown tunnel_type", `{"tunnel_type": "vpn"}`, `tunnel_type in tunnel_config.json must be "ssh" or "wireguard"`},
-		{"ssh without auth_method", `{"tunnel_type": "ssh"}`, `ssh.auth_method in tunnel_config.json must be "key" to create a key`},
-		{"ssh with a password", `{"tunnel_type": "ssh", "ssh": {"auth_method": "password"}}`, `ssh.auth_method in tunnel_config.json must be "key" to create a key`},
-		{"auth_method outside ssh", `{"tunnel_type": "ssh", "auth_method": "key"}`, `ssh.auth_method in tunnel_config.json must be "key" to create a key`},
+		{"no config", "", "Failed to get tunnel configuration: tunnel_config.yml is not present in running directory nor embedded in binary"},
+		{"config is not yaml", "{", "Failed to get tunnel configuration: "},
+		{"no tunnel_type", "client: {}", `tunnel_type in tunnel_config.yml must be "ssh" or "wireguard"`},
+		{"unknown tunnel_type", `client: {"tunnel_type": "vpn"}`, `tunnel_type in tunnel_config.yml must be "ssh" or "wireguard"`},
+		{"ssh without auth_method", `client: {"tunnel_type": "ssh"}`, `ssh.auth_method in tunnel_config.yml must be "key" to create a key`},
+		{"ssh with a password", `client: {"tunnel_type": "ssh", "ssh": {"auth_method": "password"}}`, `ssh.auth_method in tunnel_config.yml must be "key" to create a key`},
+		{"auth_method outside ssh", `client: {"tunnel_type": "ssh", "auth_method": "key"}`, `ssh.auth_method in tunnel_config.yml must be "key" to create a key`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			if tt.config != "" {
-				if err := os.WriteFile("tunnel_config.json", []byte(tt.config), 0600); err != nil {
+				if err := os.WriteFile("tunnel_config.yml", []byte(tt.config), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -298,7 +311,7 @@ func TestKeygenRefusals(t *testing.T) {
 			t.Skip("making a link takes a privilege on Windows")
 		}
 		t.Chdir(t.TempDir())
-		if err := os.WriteFile("tunnel_config.json", []byte(`{"tunnel_type": "wireguard"}`), 0600); err != nil {
+		if err := os.WriteFile("tunnel_config.yml", []byte(`client: {"tunnel_type": "wireguard"}`), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Symlink("elsewhere", "auth_secret"); err != nil {

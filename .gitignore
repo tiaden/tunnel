@@ -2,9 +2,13 @@ tunnel-client
 auth_secret
 auth_secret.pub
 host_secret
-tunnel_config.json
+tunnel_config.yml
 inspirations.txt
 build/
 test/
 .idea/
 docs/
+/client/client
+/server/server
+tunnel-server
+server_secret
