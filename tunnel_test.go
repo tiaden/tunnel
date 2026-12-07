@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -27,5 +28,14 @@ func TestParseConfig(t *testing.T) {
 	// A second document would go unread, with whatever it holds.
 	if _, err := ParseServerConfig([]byte("client:\n  tunnel_type: ssh\n---\nserver:\n  wireguard: {}\n")); err == nil {
 		t.Error("a second document: want an error")
+	}
+}
+
+// A test is not built from a tag: only the system is known here. A tag is
+// checked by building one, as the release does.
+func TestVersion(t *testing.T) {
+	version, system, found := strings.Cut(Version(), " ")
+	if !found || version == "" || system != runtime.GOOS+"/"+runtime.GOARCH {
+		t.Errorf("Version() = %q; want a version, a space and %s/%s", Version(), runtime.GOOS, runtime.GOARCH)
 	}
 }

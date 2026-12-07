@@ -164,7 +164,8 @@ func keygen() error {
 }
 
 const usage = `usage: tunnel-client          open the tunnel
-       tunnel-client keygen   create a key: auth_secret and auth_secret.pub in the running directory`
+       tunnel-client keygen   create a key: auth_secret and auth_secret.pub in the running directory
+       tunnel-client version  print the version and the system that the program was built for`
 
 func main() {
 	var err error
@@ -173,6 +174,8 @@ func main() {
 		err = run()
 	case len(os.Args) == 2 && os.Args[1] == "keygen":
 		err = keygen()
+	case len(os.Args) == 2 && os.Args[1] == "version":
+		fmt.Println(tunnel.Version())
 	default:
 		err = errors.New(usage)
 	}

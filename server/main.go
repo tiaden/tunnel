@@ -21,7 +21,8 @@ import (
 )
 
 const usage = `usage: tunnel-server          run the server
-       tunnel-server keygen   create the key of the server: server_secret and host_secret in the running directory`
+       tunnel-server keygen   create the key of the server: server_secret and host_secret in the running directory
+       tunnel-server version  print the version and the system that the program was built for`
 
 // The server runs no other program, and the stack below must not find the host's ping.
 func init() { os.Unsetenv("PATH") }
@@ -245,6 +246,8 @@ func main() {
 		err = run(ctx, os.Stderr)
 	case len(os.Args) == 2 && os.Args[1] == "keygen":
 		err = keygen()
+	case len(os.Args) == 2 && os.Args[1] == "version":
+		fmt.Println(tunnel.Version())
 	default:
 		err = errors.New(usage)
 	}

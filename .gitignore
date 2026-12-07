@@ -1,6 +1,6 @@
 tunnel-client
 auth_secret
-auth_secret.pub
+build/auth_secret.pub
 host_secret
 tunnel_config.yml
 inspirations.txt

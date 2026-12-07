@@ -1,22 +1,60 @@
 on: [push, pull_request]
 name: Build
+permissions:
+  contents: read
 jobs:
   build:
-    strategy:
-      matrix:
-        os: [ubuntu-22.04, windows-2019, macos-13]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
-    - name: Install Go
-      uses: actions/setup-go@v2
-      with:
-        go-version: 1.27.x
     - name: Checkout code
-      uses: actions/checkout@v2
+      uses: actions/checkout@v7
+    - name: Install Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
     - name: Generate Empty Requisite Files
       run: go generate ./...
-    - name: Build
-      run: go build ./...
+    - name: Build Binaries
+      run: |
+        # What a release holds, and the only list of it: every push builds it, a tag publishes it.
+        # The output folder has to be one that git ignores: a new file that git sees would give
+        # the builds after it the version "v1.2.3+dirty".
+        build() { # program, system as the file name says it, GOOS, GOARCH, extension
+          file="tunnel-$1-$2-$4$5"
+          GOOS="$3" GOARCH="$4" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "build/$file" "./$1"
+          (cd build && zip "${file%.exe}.zip" "$file")
+        }
+        build client linux linux amd64
+        build client linux linux arm64
+        build client macos darwin amd64
+        build client macos darwin arm64
+        build client windows windows amd64 .exe
+        build client windows windows 386 .exe
+        build server linux linux amd64
+        build server macos darwin amd64
     - name: Test
-      if: runner.os == 'Linux' # on macOS the tests are run by hand; on Windows they never were
-      run: go test ./...
+      run: |
+        go vet ./...
+        go test ./...
+    - name: Hand the zips to the release
+      if: startsWith(github.ref, 'refs/tags/v')
+      uses: actions/upload-artifact@v7
+      with:
+        name: release
+        path: build/*.zip
+        retention-days: 1 # the release holds them from here on
+  release: # on a tag v*, and only once the job above has passed
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - name: Fetch the zips
+      uses: actions/download-artifact@v8
+      with:
+        name: release
+    - name: Create Release
+      run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Release $GITHUB_REF_NAME" --generate-notes ./*.zip
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

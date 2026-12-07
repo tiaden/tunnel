@@ -14,7 +14,11 @@ When the client can no longer reach the bastion or the server, it stops with an 
 
 # Usage
 
-Run `./build.sh` to build the client for **linux-amd64**, **macos-amd64** and **windows-amd64**. The client files will be in the **build** directory.
+Run `./build.sh` to build the client for the machine that the script is run on. The client file, **tunnel-client**, will be in the **build** directory.
+
+A release, which GitHub builds for each tag that starts with **v**, such as **v1.2.3**, holds the client for Linux, macOS and Windows: one zip per system and processor. The name of a zip, and of the file in it, tells the program, the system and the processor: **tunnel-client-macos-arm64.zip** holds **tunnel-client-macos-arm64**. The commands on this page use the name **tunnel-client**.
+
+`./tunnel-client version` prints the version of the client and the system that it was built for.
 
 ## Requisite Files
 
@@ -97,7 +101,7 @@ A key should not be created in the **client** directory of the sources: an **aut
 
 The **wireguard** tunnel has a server of its own, **tunnel-server**. It admits each user by their key and lets them reach only the services that an access file permits.
 
-Run `./build.sh` to build it for **linux-amd64** and **macos-amd64**, next to the client.
+`./build.sh` builds it too, next to the client. A release holds it for **linux-amd64** and **macos-amd64**, and `./tunnel-server version` prints its version as the client does.
 
 ## Requisite Files
 
