@@ -154,7 +154,7 @@ func newServer(pk *tailcat.PrivateKey, source Source, logf func(format string, a
 	return s, nil
 }
 
-// step is one read of the source.
+// step is one read of the source, then a look at what has expired.
 func (s *server) step(now time.Time) {
 	access, err := s.source.Read()
 	read := reading{access: access}
@@ -174,11 +174,16 @@ func (s *server) step(now time.Time) {
 		s.refused = ""
 		s.apply(access, now)
 	}
+	// The same data gives other rules once an entry has expired. This comes
+	// last, so that a renewal applied above keeps its tunnels open.
+	if rules, _ := newRules(s.applied, now); !reflect.DeepEqual(rules, s.wireguard.inForce()) {
+		s.apply(s.applied, now)
+	}
 }
 
 // apply builds the rules of access and puts them in force.
 func (s *server) apply(access Access, now time.Time) {
-	rules, problems := newRules(access)
+	rules, problems := newRules(access, now)
 	for _, p := range problems {
 		s.logf("%s", p)
 	}

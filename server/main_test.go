@@ -346,8 +346,37 @@ func TestStep(t *testing.T) {
 		t.Errorf("7. a read 61 s later logged %q", got)
 	}
 
+	// bob expires while the source is refused.
+	until := now.Add(3 * tick)
+	asBob.Expires = &until
+	a5 := data(asAlice, asBob)
+	step(tick, a5, nil)
+	if step(tick, a5, nil); !admits(bob) {
+		t.Error("8. bob is not admitted before the deadline")
+	}
+	want = []string{
+		"key \"bob\": expired at " + until.UTC().Format(time.RFC3339) + ": not admitted",
+		"access data applied: 0 connections cut, 0 keys dropped",
+		"rules in effect: keys admitted: 1, services: 1, tunnel ports: 0",
+		"  alice: a 192.0.2.1:1",
+	}
+	if got := step(tick, Access{}, e); !slices.Equal(got, want) || admits(bob) {
+		t.Errorf("8. the step at the deadline logged %q, admits bob: %v; want %q, bob not admitted", got, admits(bob), want)
+	}
+	if step(-tick, Access{}, e); !admits(bob) {
+		t.Error("8. bob is still not admitted after the clock was set back")
+	}
+	// A renewal read once before the deadline and once after: bob never loses access.
+	renewed := until.Add(time.Hour)
+	asBob.Expires = &renewed
+	a6 := data(asAlice, asBob)
+	step(tick/2, a6, nil)
+	if got := strings.Join(step(tick, a6, nil), "\n"); !admits(bob) || strings.Contains(got, "expired") {
+		t.Errorf("8. the second read of bob's renewal logged %q, admits bob: %v; want no expiration", got, admits(bob))
+	}
+
 	if _, err := newServer(offlineKey(t), &testSource{err: e}, logf); !errors.Is(err, e) {
-		t.Errorf("8. newServer on a refused read: %v; want %v", err, e)
+		t.Errorf("9. newServer on a refused read: %v; want %v", err, e)
 	}
 }
 

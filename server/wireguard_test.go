@@ -108,7 +108,7 @@ func newSide(t *testing.T, pk *tailcat.PrivateKey, a Access) (*wireguard, *outpu
 	t.Helper()
 	out := &output{}
 	w := newWireguard(pk, func(format string, args ...any) { fmt.Fprintf(out, format+"\n", args...) })
-	rules, _ := newRules(a)
+	rules, _ := newRules(a, time.Now())
 	w.reload(rules)
 	return w, out
 }
@@ -334,7 +334,7 @@ func TestReload(t *testing.T) {
 	}
 
 	// 1. alice keeps ra only.
-	rules, _ := newRules(data("ra"))
+	rules, _ := newRules(data("ra"), time.Now())
 	if cut, dropped := w.reload(rules); cut != 1 || dropped != 0 {
 		t.Errorf("reload without rb = (%d, %d); want (1, 0)", cut, dropped)
 	}
@@ -355,7 +355,7 @@ func TestReload(t *testing.T) {
 	}
 
 	// 2. alice is no longer listed.
-	rules, _ = newRules(data())
+	rules, _ = newRules(data(), time.Now())
 	if cut, dropped := w.reload(rules); cut != 1 || dropped != 1 {
 		t.Errorf("reload without alice = (%d, %d); want (1, 1)", cut, dropped)
 	}
@@ -385,7 +385,7 @@ func TestAddAndReload(t *testing.T) {
 		}
 	}
 	w, _ := newSide(t, offlineKey(t), data("rx", "ry"))
-	onlyY, _ := newRules(data("ry"))
+	onlyY, _ := newRules(data("ry"), time.Now())
 
 	// The link first, then the reload.
 	tunnelEnd, tunnelFar := net.Pipe()

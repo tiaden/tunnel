@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"spedlabs/tunnel"
 
@@ -41,7 +42,7 @@ func TestNewRules(t *testing.T) {
 	}
 	other := key.NewNode().Public()
 	a := example()
-	r, problems := newRules(a)
+	r, problems := newRules(a, time.Now())
 	if len(problems) != 0 {
 		t.Errorf("problems: %q", problems)
 	}
@@ -106,6 +107,8 @@ func TestNewRulesMistakes(t *testing.T) {
 	holds := func(problems []string, text string) bool {
 		return slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, text) })
 	}
+	now := time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC)
+	later := now.Add(time.Second)
 	type row struct {
 		name   string
 		change func(a *Access)
@@ -226,6 +229,20 @@ func TestNewRulesMistakes(t *testing.T) {
 			a.Keys[1].Wireguard = aliceKey
 			a.Keys = append(a.Keys, KeyEntry{Name: "carol", Roles: []string{"dev"}, Wireguard: aliceKey})
 		}, "neither is admitted", notAdmitted},
+		row{"same key twice, the first expired", func(a *Access) { a.Keys[0].Expires = &now; a.Keys[1].Wireguard = aliceKey }, same, notAdmitted},
+		row{"same key twice, the second expired", func(a *Access) { a.Keys[1].Expires = &now; a.Keys[1].Wireguard = aliceKey }, same, notAdmitted},
+		row{"expired", func(a *Access) { a.Keys[0].Expires = &now }, `key "alice": expired at 2027-03-31T17:00:00Z: not admitted`,
+			func(t *testing.T, r *Rules, problems []string) {
+				if r.Admits(alice) || r.Why(alice) != problems[0] {
+					t.Errorf("Admits(alice) = %v, Why(alice) = %q", r.Admits(alice), r.Why(alice))
+				}
+			}},
+		row{"not expired yet", func(a *Access) { a.Keys[0].Expires = &later }, "",
+			func(t *testing.T, r *Rules, _ []string) {
+				if line := r.Lines()[1]; !r.Admits(alice) || !strings.HasPrefix(line, "  alice (until 2027-03-31T17:00:01Z): ") {
+					t.Errorf("Admits(alice) = %v, line %q", r.Admits(alice), line)
+				}
+			}},
 		row{"same key, the second without service", func(a *Access) { a.Keys[1] = KeyEntry{Name: "bob", Wireguard: aliceKey} }, same, notAdmitted},
 		row{"entry without name nor service", func(a *Access) {
 			a.Keys = append(a.Keys, KeyEntry{Wireguard: key.NewNode().Public().String()})
@@ -260,8 +277,8 @@ func TestNewRulesMistakes(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			a := example()
 			row.change(&a)
-			r, problems := newRules(a)
-			if _, again := newRules(a); !slices.Equal(problems, again) {
+			r, problems := newRules(a, now)
+			if _, again := newRules(a, now); !slices.Equal(problems, again) {
 				t.Errorf("two calls, two answers:\n%q\n%q", problems, again)
 			}
 			if row.want == "" && len(problems) != 0 {

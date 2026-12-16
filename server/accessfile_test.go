@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const exampleFile = `# the access file of the infra repo
@@ -125,6 +126,33 @@ tunnel_keys:
 	second, _ := parseAccess(mixed)
 	if len(first.Problems) != 6 || !reflect.DeepEqual(first, second) {
 		t.Errorf("two reads differ or miss problems: %+v, %+v", first, second)
+	}
+}
+
+func TestParseExpires(t *testing.T) {
+	parse := func(value string) Access {
+		got, err := parseAccess([]byte("tunnel_keys: [{name: a, expires: " + value + "}]"))
+		if err != nil {
+			t.Fatalf("expires %s: %v", value, err)
+		}
+		return got
+	}
+	for text, want := range map[string]time.Time{
+		"20270331":        time.Date(2027, 3, 31, 0, 0, 0, 0, time.Local),
+		"202703311700":    time.Date(2027, 3, 31, 17, 0, 0, 0, time.Local),
+		"20270331170059":  time.Date(2027, 3, 31, 17, 0, 59, 0, time.Local),
+		"20270331Z":       time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC),
+		"202703311700Z":   time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC),
+		"20270331170059Z": time.Date(2027, 3, 31, 17, 0, 59, 0, time.UTC),
+	} {
+		if got := parse(`"` + text + `"`); len(got.Keys) != 1 || got.Keys[0].Expires == nil || *got.Keys[0].Expires != want {
+			t.Errorf("expires %s: got %+v, want %v", text, got, want)
+		}
+	}
+	for _, text := range []string{"", "null", `""`, "[]", "{}", "true", "20270229", "2027033", "2027033117", "202703312400", "20270331z", "2027-03-31", "202703311700+0100", "secret"} {
+		if got := parse(text); len(got.Keys) != 0 || len(got.Problems) != 1 || !strings.HasPrefix(got.Problems[0], `line 1: key "a": expires is not a date `) || strings.Contains(got.Problems[0], "secret") {
+			t.Errorf("expires %s: got %+v", text, got)
+		}
 	}
 }
 

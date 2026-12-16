@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"spedlabs/tunnel"
 
@@ -33,7 +34,7 @@ type Source interface {
 	//   - keeps the text of a failure the same while its cause is the
 	//     same: the server logs a failure again when its text changes;
 	//   - sets a time limit on its own reading: while Read waits, nothing
-	//     is applied and the server does not stop.
+	//     is applied, no key expires and the server does not stop.
 	Read() (Access, error)
 }
 
@@ -42,14 +43,15 @@ type Access struct {
 	Services map[string]string   // service name -> "ip:port"
 	Ports    map[string]string   // tunnel port -> service name
 	Roles    map[string][]string // role -> service names
-	Keys     []KeyEntry          // name, roles, wireguard key
+	Keys     []KeyEntry          // name, roles, expiration, wireguard key
 	Problems []string            // entries the backend could not read and left out: one line each, for the log
 }
 
 type KeyEntry struct {
 	Name      string
 	Roles     []string
-	Wireguard string // the public key as written; "" when the entry has no wireguard part
+	Expires   *time.Time // nil: permanent access
+	Wireguard string     // the public key as written; "" when the entry has no wireguard part
 }
 
 // Rules is who may reach what: built once from an Access, never changed afterwards.
@@ -62,8 +64,9 @@ type Rules struct {
 
 // entry is what an admitted key holds.
 type entry struct {
-	name  string
-	reach map[netip.AddrPort]bool
+	name    string
+	expires *time.Time // nil: permanent access
+	reach   map[netip.AddrPort]bool
 }
 
 // The tunnel carries IPv4 in this form: a service there could not be told
@@ -83,9 +86,9 @@ func parseService(text string) (netip.AddrPort, error) {
 	return netip.AddrPortFrom(ip, ap.Port()), nil
 }
 
-// newRules builds the rules from a, which it only reads, and returns them
-// with the problems: a.Problems first, then its own, sorted.
-func newRules(a Access) (*Rules, []string) {
+// newRules builds the rules that a gives at the time now, and returns them
+// with the problems: a.Problems first, then its own, sorted. It only reads a.
+func newRules(a Access, now time.Time) (*Rules, []string) {
 	r := &Rules{
 		admitted: map[key.NodePublic]entry{},
 		why:      map[key.NodePublic]string{},
@@ -167,12 +170,17 @@ func newRules(a Access) (*Rules, []string) {
 			continue
 		}
 		first[k] = who
+		if e.Expires != nil && !now.Before(*e.Expires) {
+			r.why[k] = who + ": expired at " + e.Expires.UTC().Format(time.RFC3339) + ": not admitted"
+			problems = append(problems, r.why[k])
+			continue
+		}
 		if len(reach) == 0 {
 			r.why[k] = who + ": its roles lead to no service: not admitted"
 			problems = append(problems, r.why[k])
 			continue
 		}
-		r.admitted[k] = entry{name, reach}
+		r.admitted[k] = entry{name, e.Expires, reach}
 	}
 
 	slices.Sort(problems)
@@ -224,7 +232,7 @@ func (r *Rules) Service(to netip.AddrPort) string {
 }
 
 // Lines returns the printed form of the rules: a line of counts, then a line
-// per admitted key with the services it reaches.
+// per admitted key with its expiration, if any, and the services it reaches.
 func (r *Rules) Lines() []string {
 	lines := []string{fmt.Sprintf("rules in effect: keys admitted: %d, services: %d, tunnel ports: %d", len(r.admitted), len(r.services), len(r.ports))}
 	ports := map[netip.AddrPort][]string{}
@@ -246,7 +254,11 @@ func (r *Rules) Lines() []string {
 			}
 			services = append(services, s)
 		}
-		lines = append(lines, "  "+r.admitted[k].name+": "+strings.Join(services, ", "))
+		name := r.admitted[k].name
+		if until := r.admitted[k].expires; until != nil {
+			name += " (until " + until.UTC().Format(time.RFC3339) + ")"
+		}
+		lines = append(lines, "  "+name+": "+strings.Join(services, ", "))
 	}
 	return lines
 }

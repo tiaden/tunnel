@@ -144,7 +144,7 @@ A file that is already present is never replaced. A new key gives a new address,
 
 ## Access File
 
-```
+```yaml
 tunnel_services:             # name -> exact ip:port
   dev_db: "10.0.0.20:5432"
 tunnel_ports_services:       # port offered by the server -> service
@@ -154,8 +154,16 @@ tunnel_roles:                # role -> services
 tunnel_keys:
   - name: alice
     roles: [dev]
+    expires: "202703311700Z"
+    ssh:
+      key: "ssh-ed25519 ..."
+      public_ips: ["203.0.113.10/32"]
     wireguard:
       key: "nodekey:..."     # the content of the user's auth_secret.pub
+  - name: backend_service
+    roles: [dev]
+    wireguard:
+      key: "nodekey:..."     # a different key, with permanent access
 ```
 
 A user reaches a service by its ip and port, or by a port that the server offers, when one of their roles lists the service. An IPv6 address is written in brackets and quoted, as in `"[fd00::20]:5432"`.
@@ -166,4 +174,26 @@ The server reads the file again a few seconds after it changes, without a restar
 
 A mistake in the file only removes what it touches, and the server reports it: a name that does not exist gives nothing, and a key whose roles lead to no service is not admitted. A file that cannot be read at all changes nothing, and the server says so in its log every minute until the file is corrected.
 
-Each time the server applies the file, it writes the rules in effect in its log: which user reaches which service.
+Each time the server applies the file, it writes the rules in effect in its log: which user reaches which service, and until when if the entry has an expiration.
+
+### Access expiration
+
+Set `expires` once beside `roles` to limit the entire entry. Omit it for permanent access, as for `backend_service` above. An entry whose `expires` is empty or is not a date is not admitted, and the server says so in its log. A misspelled or misplaced `expires` is ignored, which leaves the access permanent: check that the log shows the user with `(until ...)`.
+
+Quote the value and use `YYYYMMDD`, `YYYYMMDDHHMM` or `YYYYMMDDHHMMSS`, followed by `Z` for UTC. Always write the `Z`: without it, each server uses its local time, and OpenSSH reads it as winter time, so that in summer SSH access ends one hour late. A date alone expires at midnight at the **start** of that day. For example, `"20270331Z"` expires at 00:00 UTC on March 31, while Alice's access above expires at 17:00 UTC that day.
+
+- **OpenSSH** uses `expiry-time` in `authorized_keys` to prevent new authentication. Existing SSH connections and their tunnels stay open. Deploy changes to `authorized_keys` through the SSH playbook.
+- **WireGuard** uses the server clock. Within a few seconds of the deadline, the server refuses new connections, closes all of that user's tunnels and disconnects their client, as it does for a key removed from the file. This happens even if the file stays unchanged or cannot be read. The log says which key expired, then shows the rules in effect.
+
+To shorten, extend or remove a deadline, edit the entry in `tunnel.yml`. WireGuard applies the change after two matching reads, normally within two to four seconds. Allow time for the reload before the old deadline. Extending an expired entry into the future or removing `expires` lets the user reconnect. Closed tunnels stay closed. A second entry with the same key does not extend the first: the server refuses a key that is in two entries, even when one of them has expired.
+
+## Socket Buffers
+
+On Linux, the server asks for 7 MiB of buffer on its UDP sockets, and the host limits what it gets: to 4 MiB on a recent kernel, to 208 KB on an older one. The limit can be raised to what the server asks for, in a file such as **/etc/sysctl.d/90-tunnel-server.conf**:
+
+```
+net.core.rmem_max = 7340032
+net.core.wmem_max = 7340032
+```
+
+It is applied with `sysctl --system`, and should be in place before the server is started: a running server keeps the buffers that it has. It only matters on fast links, from about 1 Gbit/s.

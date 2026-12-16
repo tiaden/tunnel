@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -68,8 +69,9 @@ func parseAccess(content []byte) (Access, error) {
 	}
 	for _, node := range file.Keys {
 		var entry struct {
-			Name      string   `yaml:"name"`
-			Roles     []string `yaml:"roles"`
+			Name      string    `yaml:"name"`
+			Roles     []string  `yaml:"roles"`
+			Expires   yaml.Node `yaml:"expires"` // a node: left empty, it must not pass for absent
 			Wireguard *struct {
 				Key string `yaml:"key"`
 			} `yaml:"wireguard"`
@@ -79,6 +81,12 @@ func parseAccess(content []byte) (Access, error) {
 			continue
 		}
 		k := KeyEntry{Name: entry.Name, Roles: entry.Roles}
+		if !entry.Expires.IsZero() {
+			if k.Expires = parseExpires(entry.Expires); k.Expires == nil {
+				a.Problems = append(a.Problems, fmt.Sprintf("line %d: key %q: expires is not a date like 20270331Z or 202703311700Z: left out", entry.Expires.Line, entry.Name))
+				continue
+			}
+		}
 		if entry.Wireguard != nil {
 			if entry.Wireguard.Key == "" {
 				a.Problems = append(a.Problems, fmt.Sprintf("line %d: key %q: wireguard without a key: left out", node.Line, entry.Name))
@@ -90,4 +98,21 @@ func parseAccess(content []byte) (Access, error) {
 	}
 	slices.Sort(a.Problems) // the maps have no order, and two reads of one content must be identical
 	return a, nil
+}
+
+// parseExpires reads a date in the format of sshd's expiry-time, which gets
+// the same text: in UTC with a Z, else in local time. It returns nil for
+// anything else.
+func parseExpires(node yaml.Node) *time.Time {
+	var text string
+	node.Decode(&text) // "" when it is not a text
+	for _, layout := range []string{"20060102", "200601021504", "20060102150405"} {
+		if t, err := time.Parse(layout+"Z", text); err == nil {
+			return &t
+		}
+		if t, err := time.ParseInLocation(layout, text, time.Local); err == nil {
+			return &t
+		}
+	}
+	return nil
 }
