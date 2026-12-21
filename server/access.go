@@ -16,7 +16,7 @@ import (
 	"tailscale.com/types/key"
 )
 
-// Source is the backend of the access data: the file tunnel.yml today
+// Source is the backend of the access data: the file tunnel_access.yml today
 // (accessfile.go); a database can be another.
 type Source interface {
 	// Read returns the whole access data as it stands now, as written:

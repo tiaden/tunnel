@@ -1,5 +1,5 @@
 # Access rules for one developer reaching the dev VM over SSH or WireGuard.
-# Use as tunnel.yml for tunnel-server. A tool that writes the ssh bastion's
+# Use as tunnel_access.yml for tunnel-server. A tool that writes the ssh bastion's
 # authorized_keys can read the ssh parts of the same file.
 # Replace the example addresses and public keys. Keep private keys out of this file.
 

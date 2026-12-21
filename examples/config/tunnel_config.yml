@@ -17,7 +17,7 @@ client:  # Required for tunnel-client. Optional on the server.
   # At least one binding is required. Repeat the pair for each additional service.
   bindings:
     - local: "127.0.0.1:10022"  # Connect here from this computer.
-      remote: "192.0.2.20:22"   # Matches dev_ssh in tunnel.yml. WireGuard also accepts "2222".
+      remote: "192.0.2.20:22"   # Matches dev_ssh in tunnel_access.yml. WireGuard also accepts "2222".
 
 # Optional server settings. Omit the entire block for the nearest public relay.
 # To use a custom relay, uncomment this block on the server before running

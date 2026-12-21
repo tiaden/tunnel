@@ -397,9 +397,9 @@ func TestRunRefusesToStart(t *testing.T) {
 		{"no server_secret", nil, "server_secret is not present"},
 		{"incomplete server_secret", map[string]string{"server_secret": "{}"}, "server_secret does not hold"},
 		{"sever", map[string]string{"server_secret": pk, "tunnel_config.yml": "sever: {}"}, "tunnel_config.yml: "},
-		{"no tunnel.yml", map[string]string{"server_secret": pk}, "Failed to read the access data: "},
-		{"tunnel.yml not YAML", map[string]string{"server_secret": pk, "tunnel.yml": "tunnel_services: ["}, "Failed to read the access data: "},
-		{"no tunnel_keys", map[string]string{"server_secret": pk, "tunnel.yml": "tunnel_services: {}"}, "Failed to read the access data: "},
+		{"no tunnel_access.yml", map[string]string{"server_secret": pk}, "Failed to read the access data: "},
+		{"tunnel_access.yml not YAML", map[string]string{"server_secret": pk, "tunnel_access.yml": "tunnel_services: ["}, "Failed to read the access data: "},
+		{"no tunnel_keys", map[string]string{"server_secret": pk, "tunnel_access.yml": "tunnel_services: {}"}, "Failed to read the access data: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			inDir(t, nil)
@@ -488,7 +488,7 @@ func TestRun(t *testing.T) {
 	access := func(role string) {
 		content := fmt.Sprintf("tunnel_services:\n  echo: %q\ntunnel_ports_services:\n  7001: echo\ntunnel_roles:\n  r: [echo]\n  none: []\ntunnel_keys:\n  - name: alice\n    roles: [%s]\n    wireguard:\n      key: %q\n",
 			service, role, strings.TrimSpace(string(public)))
-		if err := os.WriteFile("tunnel.yml", []byte(content), 0644); err != nil {
+		if err := os.WriteFile("tunnel_access.yml", []byte(content), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -565,7 +565,7 @@ func TestRunRegion(t *testing.T) {
 	alice := key.NewNode()
 	access := fmt.Sprintf("tunnel_services: {a: \"192.0.2.1:1\"}\ntunnel_roles: {r: [a]}\ntunnel_keys: [{name: alice, roles: [r], wireguard: {key: %q}}]\n", alice.Public().String())
 	inDir(t, nil)
-	for name, content := range map[string][]byte{"server_secret": secret, "tunnel.yml": []byte(access)} {
+	for name, content := range map[string][]byte{"server_secret": secret, "tunnel_access.yml": []byte(access)} {
 		if err := os.WriteFile(name, content, 0600); err != nil {
 			t.Fatal(err)
 		}

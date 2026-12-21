@@ -194,7 +194,7 @@ func TestParseExpires(t *testing.T) {
 
 func TestAccessFileRead(t *testing.T) {
 	dir := t.TempDir()
-	name := filepath.Join(dir, "tunnel.yml")
+	name := filepath.Join(dir, "tunnel_access.yml")
 	if _, err := accessFile(name).Read(); err == nil || !strings.Contains(err.Error(), name) {
 		t.Errorf("missing file: %v", err)
 	}

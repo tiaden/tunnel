@@ -11,7 +11,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// accessFile is the path of the access file, tunnel.yml.
+// accessFile is the path of the access file, tunnel_access.yml.
 type accessFile string
 
 // shortcut: the file is parsed at every read (14 ms at 1,000 keys, 150 ms at 10,000); beyond a few thousand keys, keep the last bytes and skip the parse when they are the same.

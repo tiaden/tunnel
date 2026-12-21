@@ -127,7 +127,7 @@ To set it up: create its key, write the access file, then start it.
 The server reads its files from the directory that it is run from:
 
 - **server_secret**: the key of the server (see **Creating the Server Key**). It should never leave the host.
-- **tunnel.yml**: the access file (see **Access File**).
+- **tunnel_access.yml**: the access file (see **Access File**).
 - **tunnel_config.yml**, optional: the relay that the server is reached through (see **Relay**).
 
 ## Creating the Server Key
@@ -153,7 +153,7 @@ The server writes its log to the standard error. Users can connect once the log 
 
 ## Access File
 
-**tunnel.yml** lists the services and who may reach them:
+**tunnel_access.yml** lists the services and who may reach them:
 
 ```yaml
 tunnel_services:             # name -> exact ip:port
@@ -217,7 +217,7 @@ A mistake in `expires` goes one of two ways:
 
 The `ssh` part of an entry is for **ssh** tunnels: `key` is the ssh public key of the user, and `public_ips` are the only addresses that the key may connect from.
 
-**tunnel-server** does not apply it. The sshd of the bastion does, from the **authorized_keys** file of the user to be sshed as. Writing that file from **tunnel.yml** is left to a tool of your choice, such as an Ansible role or a script. Each entry with an `ssh` part gives one line. For alice above:
+**tunnel-server** does not apply it. The sshd of the bastion does, from the **authorized_keys** file of the user to be sshed as. Writing that file from **tunnel_access.yml** is left to a tool of your choice, such as an Ansible role or a script. Each entry with an `ssh` part gives one line. For alice above:
 
 ```
 restrict,from="203.0.113.10/32",expiry-time="20270331170000Z",port-forwarding,permitopen="10.0.0.20:5432" ssh-ed25519 ... alice

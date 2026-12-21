@@ -228,7 +228,7 @@ func run(ctx context.Context, out io.Writer) error {
 			logger.Print("the region in tunnel_config.yml differs from the one of server_secret: the saved one is kept. A new region needs a new key (tunnel-server keygen)")
 		}
 	}
-	s, err := newServer(pk, accessFile("tunnel.yml"), logger.Printf)
+	s, err := newServer(pk, accessFile("tunnel_access.yml"), logger.Printf)
 	if err != nil {
 		return fmt.Errorf("Failed to read the access data: %w", err)
 	}
