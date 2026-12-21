@@ -154,7 +154,7 @@ tunnel_roles:                # role -> services
 tunnel_keys:
   - name: alice
     roles: [dev]
-    expires: "202703311700Z"
+    expires: "2027-03-31T17:00:00Z"
     ssh:
       key: "ssh-ed25519 ..."
       public_ips: ["203.0.113.10/32"]
@@ -178,9 +178,13 @@ Each time the server applies the file, it writes the rules in effect in its log:
 
 ### Access expiration
 
-Set `expires` once beside `roles` to limit the entire entry. Omit it for permanent access, as for `backend_service` above. An entry whose `expires` is empty or is not a date is not admitted, and the server says so in its log. A misspelled or misplaced `expires` is ignored, which leaves the access permanent: check that the log shows the user with `(until ...)`.
+Set `expires` once beside `roles` to limit the entire entry. Omit it for permanent access, as for `backend_service` above. An entry whose `expires` is empty, is not a date, or is written inside `ssh` or `wireguard` is not admitted, and the server says so in its log. The other entries are not affected. A misspelled `expires`, or one outside the entry, is ignored, which leaves the access permanent: check that the log shows the user with `(until ...)`.
 
-Quote the value and use `YYYYMMDD`, `YYYYMMDDHHMM` or `YYYYMMDDHHMMSS`, followed by `Z` for UTC. Always write the `Z`: without it, each server uses its local time, and OpenSSH reads it as winter time, so that in summer SSH access ends one hour late. A date alone expires at midnight at the **start** of that day. For example, `"20270331Z"` expires at 00:00 UTC on March 31, while Alice's access above expires at 17:00 UTC that day.
+Write a quoted UTC time with whole seconds and a final `Z`, as in `"2027-03-31T17:00:00Z"`: Alice's access above expires on March 31 at 17:00 UTC. For access through the end of March 31, write `"2027-04-01T00:00:00Z"`. The seconds and the `Z` are required. An offset such as `+00:00` and a fraction of a second are refused.
+
+Upgrade **tunnel-server** before writing the first deadline in this form: a server that only knows the compact dates below leaves the entry out.
+
+The compact dates of earlier files are still read: a quoted `YYYYMMDD`, `YYYYMMDDHHMM` or `YYYYMMDDHHMMSS`, with or without a final `Z`. A date alone expires at midnight at the **start** of that day: `"20270331Z"` expires at 00:00 UTC on March 31. Without the `Z`, each server uses its local time, and OpenSSH reads it as winter time, so that in summer SSH access ends one hour late.
 
 - **OpenSSH** uses `expiry-time` in `authorized_keys` to prevent new authentication. Existing SSH connections and their tunnels stay open. Deploy changes to `authorized_keys` through the SSH playbook.
 - **WireGuard** uses the server clock. Within a few seconds of the deadline, the server refuses new connections, closes all of that user's tunnels and disconnects their client, as it does for a key removed from the file. This happens even if the file stays unchanged or cannot be read. The log says which key expired, then shows the rules in effect.

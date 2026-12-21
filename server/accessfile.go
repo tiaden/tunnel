@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"go.yaml.in/yaml/v3"
@@ -72,18 +73,28 @@ func parseAccess(content []byte) (Access, error) {
 			Name      string    `yaml:"name"`
 			Roles     []string  `yaml:"roles"`
 			Expires   yaml.Node `yaml:"expires"` // a node: left empty, it must not pass for absent
+			SSH       yaml.Node `yaml:"ssh"`     // a node: of the wrong kind, it must not cost the wireguard part
 			Wireguard *struct {
-				Key string `yaml:"key"`
+				Key     string    `yaml:"key"`
+				Expires yaml.Node `yaml:"expires"`
 			} `yaml:"wireguard"`
 		}
 		if node.Decode(&entry) != nil {
 			a.Problems = append(a.Problems, fmt.Sprintf("line %d: key entry: a value of the wrong kind, or an option given twice: left out", node.Line))
 			continue
 		}
+		var ssh struct {
+			Expires yaml.Node `yaml:"expires"`
+		}
+		entry.SSH.Decode(&ssh) // left empty when ssh is not a mapping
+		if !ssh.Expires.IsZero() || entry.Wireguard != nil && !entry.Wireguard.Expires.IsZero() {
+			a.Problems = append(a.Problems, fmt.Sprintf("line %d: key %q: expires belongs beside roles, not inside ssh or wireguard: left out", node.Line, entry.Name))
+			continue
+		}
 		k := KeyEntry{Name: entry.Name, Roles: entry.Roles}
 		if !entry.Expires.IsZero() {
 			if k.Expires = parseExpires(entry.Expires); k.Expires == nil {
-				a.Problems = append(a.Problems, fmt.Sprintf("line %d: key %q: expires is not a date like 20270331Z or 202703311700Z: left out", entry.Expires.Line, entry.Name))
+				a.Problems = append(a.Problems, fmt.Sprintf(`line %d: key %q: expires is not a date like "2027-03-31T17:00:00Z": left out`, entry.Expires.Line, entry.Name))
 				continue
 			}
 		}
@@ -100,12 +111,20 @@ func parseAccess(content []byte) (Access, error) {
 	return a, nil
 }
 
-// parseExpires reads a date in the format of sshd's expiry-time, which gets
-// the same text: in UTC with a Z, else in local time. It returns nil for
-// anything else.
+// parseExpires reads a UTC time such as 2027-03-31T17:00:00Z, or a date in the
+// format of sshd's expiry-time: in UTC with a Z, else in local time. It
+// returns nil for anything else.
 func parseExpires(node yaml.Node) *time.Time {
 	var text string
 	node.Decode(&text) // "" when it is not a text
+	// Parse lets through what the playbook refuses: the year 0 and a fraction of a second.
+	if strings.HasPrefix(text, "0000") || strings.ContainsAny(text, ".,") {
+		return nil
+	}
+	// Written again in UTC, only a time without an offset gives the same text.
+	if t, err := time.Parse(time.RFC3339, text); err == nil && t.UTC().Format(time.RFC3339) == text {
+		return &t
+	}
 	for _, layout := range []string{"20060102", "200601021504", "20060102150405"} {
 		if t, err := time.Parse(layout+"Z", text); err == nil {
 			return &t

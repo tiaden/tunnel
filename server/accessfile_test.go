@@ -99,12 +99,12 @@ func TestParseAccessEntries(t *testing.T) {
 		}
 	}
 
-	got, err := parseAccess([]byte("tunnel_ports_services:\n  \"5432\": a\n  05432: b\ntunnel_keys:\n  - name: a\n    wireguard:\n"))
+	got, err := parseAccess([]byte("tunnel_ports_services:\n  \"5432\": a\n  05432: b\ntunnel_keys:\n  - name: a\n    wireguard:\n  - name: b\n    ssh: [not, read]\n    wireguard: {key: \"nodekey:00\"}\n"))
 	want := Access{
 		Services: map[string]string{},
 		Ports:    map[string]string{"5432": "a", "05432": "b"},
 		Roles:    map[string][]string{},
-		Keys:     []KeyEntry{{Name: "a"}},
+		Keys:     []KeyEntry{{Name: "a"}, {Name: "b", Wireguard: "nodekey:00"}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("kept as written: got %+v, %v", got, err)
@@ -138,21 +138,57 @@ func TestParseExpires(t *testing.T) {
 		return got
 	}
 	for text, want := range map[string]time.Time{
-		"20270331":        time.Date(2027, 3, 31, 0, 0, 0, 0, time.Local),
-		"202703311700":    time.Date(2027, 3, 31, 17, 0, 0, 0, time.Local),
-		"20270331170059":  time.Date(2027, 3, 31, 17, 0, 59, 0, time.Local),
-		"20270331Z":       time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC),
-		"202703311700Z":   time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC),
-		"20270331170059Z": time.Date(2027, 3, 31, 17, 0, 59, 0, time.UTC),
+		"2027-03-31T17:00:00Z": time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC),
+		"2027-03-31T17:00:59Z": time.Date(2027, 3, 31, 17, 0, 59, 0, time.UTC),
+		"2028-02-29T00:00:00Z": time.Date(2028, 2, 29, 0, 0, 0, 0, time.UTC),
+		"20270331":             time.Date(2027, 3, 31, 0, 0, 0, 0, time.Local),
+		"202703311700":         time.Date(2027, 3, 31, 17, 0, 0, 0, time.Local),
+		"20270331170059":       time.Date(2027, 3, 31, 17, 0, 59, 0, time.Local),
+		"20270331Z":            time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC),
+		"202703311700Z":        time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC),
+		"20270331170059Z":      time.Date(2027, 3, 31, 17, 0, 59, 0, time.UTC),
 	} {
 		if got := parse(`"` + text + `"`); len(got.Keys) != 1 || got.Keys[0].Expires == nil || *got.Keys[0].Expires != want {
 			t.Errorf("expires %s: got %+v, want %v", text, got, want)
 		}
 	}
-	for _, text := range []string{"", "null", `""`, "[]", "{}", "true", "20270229", "2027033", "2027033117", "202703312400", "20270331z", "2027-03-31", "202703311700+0100", "secret"} {
+	for _, text := range []string{
+		"", "null", `""`, "[]", "{}", "true", "20270229", "2027033", "2027033117", "202703312400", "20270331z", "2027-03-31", "202703311700+0100", "secret",
+		`"2027-03-31T17:00:00+00:00"`, `"2027-03-31T18:00:00+01:00"`, // an offset
+		`"2027-03-31T17:00:00.5Z"`, `"2027-03-31T17:00:00,5Z"`, `"2027-03-31T17:00:00.000Z"`, // a fraction of a second
+		`"2027-03-31T17:00:00"`, `"2027-03-31T17:00Z"`, `"2027-03-31T7:00:00Z"`, `"2027-03-31 17:00:00Z"`, `"2027-03-31t17:00:00z"`, `" 2027-03-31T17:00:00Z"`, // no Z, no seconds, another spelling
+		`"2027-02-29T00:00:00Z"`, `"2027-03-31T24:00:00Z"`, `"0000-01-01T00:00:00Z"`, // not in the calendar, the year 0
+		`"20270331170059.5Z"`, `"20270331170059,5Z"`, `"20270331170059.5"`, `"20270331170059.0Z"`, `"00000101Z"`, `"00000101"`, // the same in a compact date
+	} {
 		if got := parse(text); len(got.Keys) != 0 || len(got.Problems) != 1 || !strings.HasPrefix(got.Problems[0], `line 1: key "a": expires is not a date `) || strings.Contains(got.Problems[0], "secret") {
 			t.Errorf("expires %s: got %+v", text, got)
 		}
+	}
+
+	// A bad or misplaced expires costs its entry only, and an entry without one is permanent.
+	got, err := parseAccess([]byte(`tunnel_keys:
+  - {name: a, expires: "2027-03-31", wireguard: {key: "nodekey:0a"}}
+  - {name: b, wireguard: {key: "nodekey:0b", expires: "2027-03-31T17:00:00Z"}}
+  - {name: c, ssh: {expires: "2027-03-31T17:00:00Z"}, wireguard: {key: "nodekey:0c"}}
+  - {name: d, expires: "2027-03-31T17:00:00Z", ssh: {expires: }, wireguard: {key: "nodekey:0d"}}
+  - {name: e, expires: "2027-03-31T17:00:00Z", wireguard: {key: "nodekey:0e"}}
+  - {name: f, wireguard: {key: "nodekey:0f"}}
+`))
+	deadline := time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC)
+	want := Access{
+		Services: map[string]string{},
+		Ports:    map[string]string{},
+		Roles:    map[string][]string{},
+		Keys:     []KeyEntry{{Name: "e", Expires: &deadline, Wireguard: "nodekey:0e"}, {Name: "f", Wireguard: "nodekey:0f"}},
+		Problems: []string{
+			`line 2: key "a": expires is not a date like "2027-03-31T17:00:00Z": left out`,
+			`line 3: key "b": expires belongs beside roles, not inside ssh or wireguard: left out`,
+			`line 4: key "c": expires belongs beside roles, not inside ssh or wireguard: left out`,
+			`line 5: key "d": expires belongs beside roles, not inside ssh or wireguard: left out`,
+		},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("six entries: got %+v, %v", got, err)
 	}
 }
 
