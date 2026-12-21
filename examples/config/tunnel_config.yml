@@ -1,0 +1,32 @@
+# Copy this file to tunnel_config.yml in the directory where you run tunnel-client.
+# Replace the sample host, fingerprint and destination. Keep secrets in separate files.
+
+client:  # Required for tunnel-client. Optional on the server.
+  tunnel_type: ssh  # Required. Choose ssh or wireguard.
+
+  # SSH requires all four fields. For WireGuard, omit this block and supply
+  # the client's private key in auth_secret and the server address in host_secret.
+  ssh:
+    host_url: "bastion.example.org:22"  # Bastion address and SSH port.
+    host_user: tunnel                   # SSH account on the bastion.
+    # Ask the bastion administrator for the full fingerprint, including the "SHA256:" prefix.
+    host_sha256_fingerprint: "SHA256:ghl4UObrrcAwMc7Oe3vvHoFBdj9oma39jZ8o94YXfek"
+    # Choose key or password to match the credential in auth_secret.
+    auth_method: key
+
+  # At least one binding is required. Repeat the pair for each additional service.
+  bindings:
+    - local: "127.0.0.1:10022"  # Connect here from this computer.
+      remote: "192.0.2.20:22"   # Matches dev_ssh in tunnel.yml. WireGuard also accepts "2222".
+
+# Optional server settings. Omit the entire block for the nearest public relay.
+# To use a custom relay, uncomment this block on the server before running
+# tunnel-server keygen. The server key stores the chosen region.
+# server:
+#   wireguard:
+#     region:
+#       RegionID: 900                 # Optional numeric region ID.
+#       RegionCode: own               # Optional short region label.
+#       Nodes:                        # A custom region requires at least one node.
+#         - Name: 900a                # Optional node label.
+#           HostName: relay.example.org  # Required DNS name of this relay.

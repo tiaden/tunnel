@@ -1,0 +1,36 @@
+# Access rules for one developer reaching the dev VM over SSH or WireGuard.
+# Use as tunnel.yml for tunnel-server. A tool that writes the ssh bastion's
+# authorized_keys can read the ssh parts of the same file.
+# Replace the example addresses and public keys. Keep private keys out of this file.
+
+# Give each destination a name. Use the exact IP and TCP port the bastion sees.
+tunnel_services:
+  dev_ssh: "192.0.2.20:22"
+
+# Optional, WireGuard only. Clients can use remote: "2222" instead of the IP
+# and port above. Choose a port from 1 to 65534. The same roles still apply.
+tunnel_ports_services:
+  2222: dev_ssh
+
+# Each role grants access to the listed services.
+tunnel_roles:
+  devbox: [dev_ssh]
+
+# One entry per person or device. Keep ssh, wireguard, or both.
+tunnel_keys:
+  - name: alice_laptop  # Unique label, shown in the log of tunnel-server.
+    roles: [devbox]     # Grant all services from these roles.
+    # Optional for both protocols. Omit for permanent access. Quote the UTC
+    # deadline as YYYY-MM-DDTHH:MM:SSZ: the seconds and the final Z are required.
+    # expires: "2030-03-31T17:00:00Z"
+
+    # Optional for WireGuard-only users. SSH needs both fields.
+    ssh:
+      # Paste the SSH key type and base64 data. Remove any trailing comment.
+      key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICNVnnnJuJ+QR8BANwRERCCdP2+jW5Tz8UKNtoC9xSVk"
+      public_ips: ["203.0.113.10/32"]  # Allowed source IPv4 CIDRs. /32 means one IP.
+
+    # Optional for SSH-only users. WireGuard requires a unique client public
+    # key from auth_secret.pub, including the nodekey prefix.
+    wireguard:
+      key: "nodekey:c1ffa06722c35d9fc57d3b3097c186b116c7fda19755714eab86fe9e1de0ff02"
