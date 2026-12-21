@@ -117,7 +117,7 @@ func parseAccess(content []byte) (Access, error) {
 func parseExpires(node yaml.Node) *time.Time {
 	var text string
 	node.Decode(&text) // "" when it is not a text
-	// Parse lets through what the playbook refuses: the year 0 and a fraction of a second.
+	// Parse lets through what other readers of the file refuse: the year 0 and a fraction of a second.
 	if strings.HasPrefix(text, "0000") || strings.ContainsAny(text, ".,") {
 		return nil
 	}

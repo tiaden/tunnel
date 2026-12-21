@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const exampleFile = `# the access file of the infra repo
+const exampleFile = `# an access file that other tools read too, with names of their own
 tunnel_user: tunnel
 admin_public_ips: [203.0.113.7, 198.51.100.9]
 
