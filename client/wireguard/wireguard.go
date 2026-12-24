@@ -98,7 +98,7 @@ func (f *Forwarder) Run(ctx context.Context) error {
 	// The client registers with the server once, here. A server that restarts
 	// has forgotten it: watch then ends Run, and the next start registers again.
 	if _, err := f.client.Ping(ctx); err != nil {
-		if ctx.Err() == context.Canceled {
+		if errors.Is(ctx.Err(), context.Canceled) {
 			return nil
 		}
 		return fmt.Errorf("The server did not answer (%s). It is either unreachable or does not know your key yet.\nYour public key: %s", tunnel.Clean(err), f.client.PublicKey())

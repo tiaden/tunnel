@@ -2,6 +2,7 @@ package wireguard
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -321,7 +322,7 @@ func TestRunPortInUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = wait(t, start(context.Background(), f), 2*time.Second)
+	err = wait(t, start(t.Context(), f), 2*time.Second)
 	if err == nil || !strings.Contains(err.Error(), addr) {
 		t.Errorf("Run = %v; want an error naming %s", err, addr)
 	}
@@ -387,8 +388,7 @@ func TestDialFailureKeepsRunning(t *testing.T) {
 	f.dialTimeout = 2 * time.Second
 	var printed output
 	f.out = &printed
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	done := start(ctx, f)
 
 	began := time.Now()
@@ -442,24 +442,21 @@ func TestServerWatched(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.dialTimeout = 2 * time.Second
-		if lookTimeout != 0 {
-			f.lookTimeout = lookTimeout
-		}
+		f.lookTimeout = cmp.Or(lookTimeout, f.lookTimeout)
 		var printed output
 		f.out = &printed
-		ctx, cancel := context.WithCancel(context.Background())
-		t.Cleanup(cancel)
 		attempts.Store(0)
 		select {
-		case err := <-start(ctx, f):
+		case err := <-start(t.Context(), f):
 			t.Fatalf("Run returned %v; want it to keep running", err)
 		case <-time.After(3500 * time.Millisecond):
 		}
 		forwarding := "forwarding " + local + " -> remote 8080\n"
-		if got := printed.String(); !strings.HasPrefix(got, forwarding) {
-			t.Errorf("printed %q; want it to start with %q", got, forwarding)
+		rest, ok := strings.CutPrefix(printed.String(), forwarding)
+		if !ok {
+			t.Errorf("printed %q; want it to start with %q", rest, forwarding)
 		}
-		return f, strings.TrimPrefix(printed.String(), forwarding)
+		return f, rest
 	}
 
 	t.Run("quick look answered", func(t *testing.T) {
@@ -470,7 +467,7 @@ func TestServerWatched(t *testing.T) {
 		if n := attempts.Load(); n != 0 {
 			t.Errorf("the server saw %d connection attempts; want none while it answers the quick look", n)
 		}
-		if !f.answers(context.Background()) || attempts.Load() != 1 {
+		if !f.answers(t.Context()) || attempts.Load() != 1 {
 			t.Errorf("a connection attempt that the server refuses (it saw %d) must count as an answer", attempts.Load())
 		}
 	})
@@ -511,8 +508,7 @@ func TestServerLost(t *testing.T) {
 			f.dialTimeout, f.lookTimeout = 2*time.Second, 2*time.Second
 			var printed output
 			f.out = &printed
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			ctx := t.Context()
 			done := start(ctx, f)
 
 			// A connection in use that, from here on, only waits for data.
@@ -617,7 +613,7 @@ func TestKeyNotAllowed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	err = wait(t, start(ctx, f), 15*time.Second)
 	if err == nil {

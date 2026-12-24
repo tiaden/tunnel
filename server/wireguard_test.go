@@ -398,7 +398,7 @@ func TestAddAndReload(t *testing.T) {
 	}
 	for name, far := range map[string]net.Conn{"tunnel": tunnelFar, "service": serviceFar} {
 		far.SetReadDeadline(time.Now().Add(5 * time.Second))
-		if _, err := far.Read(make([]byte, 1)); err != io.EOF {
+		if _, err := far.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 			t.Errorf("the far end of the %s pipe read %v; want end of stream", name, err)
 		}
 	}

@@ -108,7 +108,6 @@ func TestNewRulesMistakes(t *testing.T) {
 		return slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, text) })
 	}
 	now := time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC)
-	later := now.Add(time.Second)
 	type row struct {
 		name   string
 		change func(a *Access)
@@ -237,7 +236,7 @@ func TestNewRulesMistakes(t *testing.T) {
 					t.Errorf("Admits(alice) = %v, Why(alice) = %q", r.Admits(alice), r.Why(alice))
 				}
 			}},
-		row{"not expired yet", func(a *Access) { a.Keys[0].Expires = &later }, "",
+		row{"not expired yet", func(a *Access) { a.Keys[0].Expires = new(now.Add(time.Second)) }, "",
 			func(t *testing.T, r *Rules, _ []string) {
 				if line := r.Lines()[1]; !r.Admits(alice) || !strings.HasPrefix(line, "  alice (until 2027-03-31T17:00:01Z): ") {
 					t.Errorf("Admits(alice) = %v, line %q", r.Admits(alice), line)

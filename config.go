@@ -73,10 +73,10 @@ type (
 func decode(content []byte, file any) error {
 	d := yaml.NewDecoder(bytes.NewReader(content))
 	d.KnownFields(true)
-	if err := d.Decode(file); err != nil && err != io.EOF {
+	if err := d.Decode(file); err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
-	if d.Decode(new(yaml.Node)) != io.EOF {
+	if !errors.Is(d.Decode(new(yaml.Node)), io.EOF) {
 		return errors.New("more than one YAML document: only the first would be read")
 	}
 	return nil

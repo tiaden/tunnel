@@ -48,16 +48,15 @@ const (
 )
 
 func TestReadRegion(t *testing.T) {
-	str := func(s string) *string { return &s }
 	none := []struct {
 		name string
 		file *string
 	}{
 		{"no file", nil},
-		{"empty file", str("")},
-		{"server only", str("server:")},
-		{"wireguard empty", str("server:\n  wireguard: {}")},
-		{"client only", str(ownClient)},
+		{"empty file", new("")},
+		{"server only", new("server:")},
+		{"wireguard empty", new("server:\n  wireguard: {}")},
+		{"client only", new(ownClient)},
 	}
 	for _, c := range none {
 		t.Run(c.name, func(t *testing.T) {
@@ -160,8 +159,7 @@ func TestKeygen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := ownClient + "server:\n  wireguard:\n    region: " + string(region) + "\n"
-	inDir(t, &config)
+	inDir(t, new(ownClient+"server:\n  wireguard:\n    region: "+string(region)+"\n"))
 
 	if err := keygen(); err != nil {
 		t.Fatal(err)
@@ -210,8 +208,7 @@ func TestKeygen(t *testing.T) {
 }
 
 func TestKeygenRefusals(t *testing.T) {
-	config := "sever: {}"
-	inDir(t, &config)
+	inDir(t, new("sever: {}"))
 	if err := keygen(); err == nil || !strings.HasPrefix(err.Error(), "tunnel_config.yml: ") {
 		t.Errorf("keygen: %v; want an error starting with tunnel_config.yml: ", err)
 	}
@@ -367,8 +364,7 @@ func TestStep(t *testing.T) {
 		t.Error("8. bob is still not admitted after the clock was set back")
 	}
 	// A renewal read once before the deadline and once after: bob never loses access.
-	renewed := until.Add(time.Hour)
-	asBob.Expires = &renewed
+	asBob.Expires = new(until.Add(time.Hour))
 	a6 := data(asAlice, asBob)
 	step(tick/2, a6, nil)
 	if got := strings.Join(step(tick, a6, nil), "\n"); !admits(bob) || strings.Contains(got, "expired") {
@@ -475,8 +471,7 @@ func TestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := "server:\n  wireguard:\n    region: " + string(region) + "\n"
-	inDir(t, &config)
+	inDir(t, new("server:\n  wireguard:\n    region: "+string(region)+"\n"))
 	if err := keygen(); err != nil {
 		t.Fatal(err)
 	}

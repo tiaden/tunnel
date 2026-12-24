@@ -197,13 +197,12 @@ func (s *server) apply(access Access, now time.Time) {
 
 // follow steps every 2 s until ctx is done.
 func (s *server) follow(ctx context.Context) {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	tick := time.Tick(2 * time.Second)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case now := <-ticker.C:
+		case now := <-tick:
 			s.step(now)
 		}
 	}

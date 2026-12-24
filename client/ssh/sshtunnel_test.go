@@ -214,8 +214,7 @@ func newManager(t *testing.T, b bastion, authType string, authSecret []byte, fin
 // start runs manager in the background. It returns the function that stops
 // it and the channel Launch's result arrives on.
 func start(t *testing.T, manager *SshTunnelsManager) (stop func(), done <-chan error) {
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
+	ctx, cancel := context.WithCancel(t.Context())
 	result := make(chan error, 1)
 	go func() { result <- manager.Launch(ctx) }()
 	return cancel, result

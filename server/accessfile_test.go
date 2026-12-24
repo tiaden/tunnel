@@ -174,12 +174,11 @@ func TestParseExpires(t *testing.T) {
   - {name: e, expires: "2027-03-31T17:00:00Z", wireguard: {key: "nodekey:0e"}}
   - {name: f, wireguard: {key: "nodekey:0f"}}
 `))
-	deadline := time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC)
 	want := Access{
 		Services: map[string]string{},
 		Ports:    map[string]string{},
 		Roles:    map[string][]string{},
-		Keys:     []KeyEntry{{Name: "e", Expires: &deadline, Wireguard: "nodekey:0e"}, {Name: "f", Wireguard: "nodekey:0f"}},
+		Keys:     []KeyEntry{{Name: "e", Expires: new(time.Date(2027, 3, 31, 17, 0, 0, 0, time.UTC)), Wireguard: "nodekey:0e"}, {Name: "f", Wireguard: "nodekey:0f"}},
 		Problems: []string{
 			`line 2: key "a": expires is not a date like "2027-03-31T17:00:00Z": left out`,
 			`line 3: key "b": expires belongs beside roles, not inside ssh or wireguard: left out`,
